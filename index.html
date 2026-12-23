@@ -8,7 +8,7 @@
 <meta name="format-detection" content="telephone=no">
 <meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme:light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme:dark)">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-UBI8np56pzJ8K1CRWlFveKhub1NWJsw/FjZf00SA/Qg=' 'sha256-mDC0j+0HU8QyyBBppj0bPG1aNTUSSXAdk5IP8Wex0pU=' 'sha256-shbSUKvSyXN1l/u9WbRjBsUAyRYJCYUr4HH3TdxjqqQ=' 'sha256-YmoKMY+6lLHOEbUS8KDeaCkfbEbhMl7l/MJsOSjfab4='; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-UBI8np56pzJ8K1CRWlFveKhub1NWJsw/FjZf00SA/Qg=' 'sha256-mDC0j+0HU8QyyBBppj0bPG1aNTUSSXAdk5IP8Wex0pU=' 'sha256-J+6vcIYd7g3l42AloC1k8F+MulVFmnfYVYWfOCg9dIY=' 'sha256-YmoKMY+6lLHOEbUS8KDeaCkfbEbhMl7l/MJsOSjfab4='; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-180.png">
@@ -852,12 +852,16 @@ async function tick(id, on, fromUndo){
   try { await SH.api(`/api/gmat/plan/${p.id}`, {json: {done: on}}); } catch (e) { p.done = on ? 0 : 1; draw(); toast(e.message); }
 }
 function undoTick(){ const u = undo.pop(); if (u) tick(u[0], u[1], true); else toast('Nothing to undo'); }
+/* Always the plain web address, never the one that opens Safari or a shortcut: it has to work wherever it's pasted. */
+const copyText = (t, said) => (navigator.clipboard?.writeText(t) ?? Promise.reject()).then(() => toast(said), () => toast("Couldn't copy"));
+const copyLink = u => copyText(u, /STU\d{6,}/i.test(u) ? "Link copied. It has your IMS PIN in it, so don't share it." : 'Link copied');
 function taskMenu(id, x, y, from){
   const p = task(id); if (!p) return;
-  const a = p.actions[0];
-  openMenu([a?.note && {note: a.note}, ...p.actions.filter(b => b.url || b.hw).flatMap(b => [{label: inApp(b.url) ? `${b.label} (myIMS app)` : b.label, href: hrefOf(b), out: !b.hw}, inApp(b.url) && {label: `${b.label} (website)`, href: b.url, out: true, web: true}]),
+  const a = p.actions[0], c = p.actions.find(b => b.url && b.kind !== 'search'), opens = p.actions.filter(b => b.url || b.hw);
+  const copy = c && {label: c === a ? 'Copy link' : `Copy link to ${c.label}`, run: () => copyLink(c.url)};
+  openMenu([a?.note && {note: a.note}, ...opens.flatMap(b => [{label: inApp(b.url) ? `${b.label} (myIMS app)` : b.label, href: hrefOf(b), out: !b.hw}, inApp(b.url) && {label: `${b.label} (website)`, href: b.url, out: true, web: true}, b === c && copy]),
     canLink(p) && {label: a?.saved ? 'Change the link' : 'Add the link', run: () => linkSheet(id)},
-    {label: 'Copy the title', run: () => navigator.clipboard?.writeText(p.title).then(() => toast('Title copied'), () => toast("Couldn't copy"))},
+    {label: 'Copy the title', run: () => copyText(p.title, 'Title copied')},
     {label: p.done ? 'Mark as not done' : 'Mark as done', run: () => tick(id, !p.done)}], x, y, from);
 }
 function linkSheet(id){
@@ -914,7 +918,7 @@ function mailRow(m){
 const wkSlug = l => l.replace(/^Week\s*/i, '').replace(/\s+/g, '');
 function planWeeks(){
   const s = mem(SHEET), out = [];
-  for (const p of s.plan) { let w = out[out.length - 1]; if (!w || w.label !== p.week_label) out.push(w = {label: p.week_label, week: p.week, rows: [], ...s.weeks[p.week_label]}); w.rows.push(p); }
+  for (const p of s.plan) { let w = out.find(x => x.label === p.week_label); if (!w) out.push(w = {label: p.week_label, week: p.week, rows: [], ...s.weeks[p.week_label]}); w.rows.push(p); }
   const now = out.find(x => x.week === s.week);
   for (const w of out) { w.done = w.rows.filter(p => p.done).length; w.left = w.rows.length - w.done; w.now = w === now; w.past = !w.now && !!w.end && w.end < today(); }
   return out;
