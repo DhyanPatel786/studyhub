@@ -8,7 +8,7 @@
 <meta name="format-detection" content="telephone=no">
 <meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme:light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme:dark)">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-UBI8np56pzJ8K1CRWlFveKhub1NWJsw/FjZf00SA/Qg=' 'sha256-mDC0j+0HU8QyyBBppj0bPG1aNTUSSXAdk5IP8Wex0pU=' 'sha256-lH3C4+UEmCgsKTR20SrSfd8xd6SQc66nFtyJ0hW2WEY=' 'sha256-YmoKMY+6lLHOEbUS8KDeaCkfbEbhMl7l/MJsOSjfab4='; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-UBI8np56pzJ8K1CRWlFveKhub1NWJsw/FjZf00SA/Qg=' 'sha256-mDC0j+0HU8QyyBBppj0bPG1aNTUSSXAdk5IP8Wex0pU=' 'sha256-Fjl0LZkehaEtdSX8m0Z1LkE2944hhU7Zgqbm7eP1ZqM=' 'sha256-YmoKMY+6lLHOEbUS8KDeaCkfbEbhMl7l/MJsOSjfab4='; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-180.png">
@@ -672,7 +672,11 @@ const IMS_SHORTCUT = 'Open myIMS', IMS_APP = 'shortcuts://run-shortcut?name=' + 
 let imsApp = canApp && keep.get('ims') === 'app';
 const IMS_GENERAL = /^https:\/\/myimsv3\.imsindia\.com(\/?$|\/(home|myPage|test-test|prepare-prepare\/(Modules|Remedials))(\/|$))/i;
 const inApp = u => imsApp && IMS_GENERAL.test(u || '');
-const web = u => `href="${esc(safeUrl(u))}" target="_blank" rel="noopener"`;
+/* A Home Screen app opens other sites in a view that isn't signed in to anything, and after a sign-in myIMS always goes to its
+   home page and drops the video. Safari keeps the sign-in, so myIMS pages go there: x-safari-https works from iPadOS 17, which is
+   when URL.canParse arrived (a Home Screen app doesn't say its version). Apple doesn't document it, so a tap that goes nowhere offers the old way. */
+const SAFARI = IPAD && !STORE && navigator.standalone === true && !!URL.canParse, IMS_SITE = /^https:\/\/myimsv3\.imsindia\.com(\/|$)/;
+const web = u => SAFARI && IMS_SITE.test(u || '') ? `href="x-safari-${esc(safeUrl(u))}"` : `href="${esc(safeUrl(u))}" target="_blank" rel="noopener"`;
 const to = u => inApp(u) ? `href="${IMS_APP}"` : web(u);
 const ext = (url, inner, cls = '') => `<a class="${cls}" ${to(url)}>${inner}</a>`;
 const NATIVE = () => !!STORE;   // the shell shows its own hold-Command list
@@ -946,6 +950,18 @@ const blind = q => q.mine && !right(q) && !tried(q).length && !keep.get('seen', 
 const secs = () => P.t0 == null ? P.held : P.held + (Date.now() - P.t0) / 1000;
 const pauseQ = () => { if (P.t0 != null) { P.held = secs(); P.t0 = null; } };
 // put away: stop the clock and keep the note; back again: carry on if it was running
+/* ---------- links that open in Safari ---------- */
+let safariT = 0, safariWent = false;
+document.addEventListener('click', e => {
+  const a = e.target.closest?.('a[href^="x-safari-"]'); if (!a) return;
+  const u = a.getAttribute('href').slice(9); clearTimeout(safariT); safariWent = true;
+  safariT = setTimeout(() => { safariWent = false; toast("Safari didn't open", ['Open it here', () => window.open(safeUrl(u), '_blank', 'noopener')]); }, 2000);
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return clearTimeout(safariT);   // Safari took over
+  if (safariWent && !keep.get('imsIn')) { keep.set('imsIn', 1); toast('Had to sign in? Tap it again and it opens the right page.', ['OK', () => {}]); }
+  safariWent = false;
+});
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { saveNote(); if (P.t0 != null) { P.resume = true; pauseQ(); } }
   else if (P.resume) { P.resume = false; if (cur.key === 'gmat/questions' && og(P.num) && !og(P.num).mine) P.t0 = Date.now(); }
@@ -1229,9 +1245,10 @@ function linkGroups(){
     ['Google', [...g('gmail', 'Gmail', e => `https://mail.google.com/mail/?${au(e)}`), ['Meet', 'https://meet.google.com/', 'Classes and meetings'], ...g('calendar', 'Calendar', e => `https://calendar.google.com/calendar/r?${au(e)}`), ['Classroom', 'https://classroom.google.com/', 'Notices and submissions'], ...g('drive', 'Drive', e => `https://drive.google.com/drive/?${au(e)}`)]]];
 }
 const linkGrp = ([h, ls]) => `<div class="gh"><h2>${h}</h2></div><div class="grp">${ls.map(([n, u, d]) => ext(u, `<span class="x">${esc(n)}</span><span class="v sub">${esc(d)}</span>`, 'row')).join('')}</div>`;
+const imsSignIn = () => SAFARI ? `<div class="gh"><h2>myIMS sign-in</h2></div><p class="gf">myIMS opens in Safari, which remembers your sign-in. Sign in once and videos open straight away. <a class="lnk" ${web('https://myimsv3.imsindia.com/')}>Sign in to myIMS</a></p>` : '';
 function imsSet(){
   if (!canApp) return '';
-  return `<div class="gh"><h2>Open myIMS quizzes and classes in</h2></div>${seg('ims', imsApp ? 'app' : 'web', [['web', 'Website'], ['app', 'myIMS app']], 'Open myIMS quizzes and classes in')}
+  return `${imsSignIn()}<div class="gh"><h2>Open myIMS quizzes and classes in</h2></div>${seg('ims', imsApp ? 'app' : 'web', [['web', 'Website'], ['app', 'myIMS app']], 'Open myIMS quizzes and classes in')}
     <p class="gf">${imsApp ? `The app opens on its own screen, then you find the quiz or class there. Videos open on the website, straight to the right one. <button class="lnk" data-do="imssetup">Set up again</button>` : 'Videos always open on the website, straight to the right one. The app can only be opened, because IMS has no links into it.'}</p>`;
 }
 function imsSheet(){
