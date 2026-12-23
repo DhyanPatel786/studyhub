@@ -8,7 +8,7 @@
 <meta name="format-detection" content="telephone=no">
 <meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme:light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme:dark)">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-UBI8np56pzJ8K1CRWlFveKhub1NWJsw/FjZf00SA/Qg=' 'sha256-mDC0j+0HU8QyyBBppj0bPG1aNTUSSXAdk5IP8Wex0pU=' 'sha256-fxSFyTJ1caj4/p1GyirkZoCeukiLu5rfgl+S7GG4QtY=' 'sha256-YmoKMY+6lLHOEbUS8KDeaCkfbEbhMl7l/MJsOSjfab4='; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-UBI8np56pzJ8K1CRWlFveKhub1NWJsw/FjZf00SA/Qg=' 'sha256-mDC0j+0HU8QyyBBppj0bPG1aNTUSSXAdk5IP8Wex0pU=' 'sha256-jhskqDJVWqaEHLaI/1Ayx70up25j208JNRA1z6OepK8=' 'sha256-YmoKMY+6lLHOEbUS8KDeaCkfbEbhMl7l/MJsOSjfab4='; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-180.png">
@@ -265,6 +265,7 @@ dialog form{display:contents}.dh i{width:76px}
 #setup input{position:absolute;opacity:0;width:1px;height:1px}
 #setup .err{color:#C4321F;min-height:24px}
 @media (prefers-color-scheme:dark){#setup{background:#000;color:#F5F5F7}#setup .btn{background:#3A55A8}#setup .err{color:#FF6961}}
+.steps{padding-left:26px;margin:14px 0;line-height:1.45}.steps li{margin:12px 0}.steps .lnk,.gf .lnk{color:var(--tint);font-weight:600}
 
 </style>
 </head>
@@ -663,7 +664,15 @@ const STORE = window.webkit?.messageHandlers?.store;   // the app's own file, wh
 const keep = {get: (k, d) => { try { return JSON.parse(STORE ? (window.STUDYHUB_STORE || {})['pad.' + k] : localStorage.getItem('pad.' + k)) ?? d; } catch { return d; } },
   set: (k, v) => { const t = JSON.stringify(v); if (STORE) { (window.STUDYHUB_STORE ||= {})['pad.' + k] = t; STORE.postMessage({key: 'pad.' + k, value: t}); } else try { localStorage.setItem('pad.' + k, t); } catch {} }};
 const safeUrl = u => /^(https?:|mailto:|#)/i.test(String(u ?? '').trim()) ? u : '#';   // no javascript: links, wherever the data came from
-const ext = (url, inner, cls = '') => `<a class="${cls}" href="${esc(safeUrl(url))}" target="_blank" rel="noopener">${inner}</a>`;
+/* myIMS has no way in for links: IMS publishes no app link or URL scheme (checked 24 Dec 2026), so nothing can open one video
+   or quiz inside its app. A shortcut made on the iPad can open the app itself. Off until it's set up on the Links page. */
+const IPAD = /iPad|iPhone/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent));
+const IMS_SHORTCUT = 'Open myIMS', IMS_APP = 'shortcuts://run-shortcut?name=' + encodeURIComponent(IMS_SHORTCUT), canApp = IPAD && !STORE;
+let imsApp = canApp && keep.get('ims') === 'app';
+const inApp = u => imsApp && /^https:\/\/myimsv3\.imsindia\.com(\/|$)/i.test(u || '');
+const web = u => `href="${esc(safeUrl(u))}" target="_blank" rel="noopener"`;
+const to = u => inApp(u) ? `href="${IMS_APP}"` : web(u);
+const ext = (url, inner, cls = '') => `<a class="${cls}" ${to(url)}>${inner}</a>`;
 const NATIVE = () => !!STORE;   // the shell shows its own hold-Command list
 
 /* ---------- data: what each page last read ---------- */
@@ -816,7 +825,7 @@ function taskSub(p){
 }
 function taskRow(p){
   const a = p.actions[0], t = esc(p.title), open = openRow === p.id;
-  const extra = p.actions.slice(1).map(b => actLink(b, 'btn', esc(b.label))).join('') + (canLink(p) ? `<button class="btn" data-do="link">${a?.saved ? 'Change the link' : 'Add the link'}</button>` : '');
+  const extra = (a && inApp(a.url) ? `<a class="btn" ${web(a.url)}>${a.exact ? 'Open it on the website' : 'Open the website'}</a>` : '') + p.actions.slice(1).map(b => actLink(b, 'btn', esc(b.label))).join('') + (canLink(p) ? `<button class="btn" data-do="link">${a?.saved ? 'Change the link' : 'Add the link'}</button>` : '');
   return `<li class="row task ${p.done ? 'done' : ''}" data-id="${p.id}" data-row tabindex="-1" aria-label="${t}, ${esc(taskSub(p))}${p.done ? ', done' : ''}">
     <span class="under" aria-hidden="true"><b>${p.done ? 'Not done' : 'Done'}</b><b>More</b></span>
     <div class="face"><div class="tl">
@@ -824,7 +833,7 @@ function taskRow(p){
       <button class="x" data-do="expand" aria-expanded="${open}"><span class="t">${t}</span><span class="s">${esc(taskSub(p))}</span></button>
       ${a ? actLink(a, 'go', `<span>${esc(a.label)}</span>`) : ''}
       <button class="more" data-do="more" aria-label="More for ${t}" aria-haspopup="menu">${ic('more')}</button></div>
-      ${open ? `<div class="xtra"><p>${esc(a ? a.note || (a.where && a.where !== 'StudyHub' ? `Opens ${a.where}.` : '') : "There's no page for this one yet.")}</p>${extra ? `<div class="btns">${extra}</div>` : ''}</div>` : ''}
+      ${open ? `<div class="xtra"><p>${esc(a ? inApp(a.url) ? `Opens the myIMS app. ${a.note || (a.find ? `Go to ${a.find}.` : 'Find it there by its name.')}` : a.note || (a.where && a.where !== 'StudyHub' ? `Opens ${a.where}.` : '') : "There's no page for this one yet.")}</p>${extra ? `<div class="btns">${extra}</div>` : ''}</div>` : ''}
     </div></li>`;
 }
 const taskList = ps => `<ul class="grp">${ps.map(taskRow).join('')}</ul>`;
@@ -839,7 +848,7 @@ function undoTick(){ const u = undo.pop(); if (u) tick(u[0], u[1], true); else t
 function taskMenu(id, x, y, from){
   const p = task(id); if (!p) return;
   const a = p.actions[0];
-  openMenu([a?.note && {note: a.note}, ...p.actions.filter(b => b.url || b.hw).map(b => ({label: b.label, href: hrefOf(b), out: !b.hw})),
+  openMenu([(a?.note || (a && inApp(a.url) && a.find)) && {note: a.note || `In myIMS, go to ${a.find}.`}, ...p.actions.filter(b => b.url || b.hw).flatMap(b => [{label: inApp(b.url) ? `${b.label} (myIMS app)` : b.label, href: hrefOf(b), out: !b.hw}, inApp(b.url) && {label: `${b.label} (website)`, href: b.url, out: true, web: true}]),
     canLink(p) && {label: a?.saved ? 'Change the link' : 'Add the link', run: () => linkSheet(id)},
     {label: 'Copy the title', run: () => navigator.clipboard?.writeText(p.title).then(() => toast('Title copied'), () => toast("Couldn't copy"))},
     {label: p.done ? 'Mark as not done' : 'Mark as done', run: () => tick(id, !p.done)}], x, y, from);
@@ -861,7 +870,7 @@ function todayHtml(){
   const s = mem(SHEET), t = mem('/api/today'), c = mem('/api/cgpa'), n = s.next_class, wk = s.plan.filter(p => p.week === s.week), todo = wk.filter(p => !p.done), behind = s.plan.filter(p => !p.done && s.weeks[p.week_label]?.end < today());
   const w = s.weeks[wk[0]?.week_label]; let h = '';
   if (n) h += `<section class="hero"><div class="x"><div class="k">${n.live ? 'Class is on now' : `Next class, ${inDays(n.date)}`}</div><div class="t">${esc(nice(n.what))}</div><div class="num">${fmtLong(n.date)}, ${span(n.time, n.end)}</div></div>
-    ${ext(n.url, 'Live class', 'btn')}<div class="f">Opens your class channel in myIMS. Look under Upcoming: a class shows there only when IMS has scheduled it.</div></section>`;
+    ${ext(n.url, 'Live class', 'btn')}<div class="f">${inApp(n.url) ? 'Opens the myIMS app. In your class channel, look under Upcoming:' : 'Opens your class channel in myIMS. Look under Upcoming:'} a class shows there only when IMS has scheduled it.</div></section>`;
   h += `<div class="cols"><div><div class="gh"><h2>Next up for GMAT</h2><span class="sub end num">${wk.length - todo.length} of ${wk.length} this week</span></div>`;
   h += todo.length ? taskList(todo.slice(0, 6)) : `<p class="empty">This week's tasks are all done.</p>`;
   h += `<div class="grp" style="margin-top:12px">${navRow('gmat/plan', `All of week ${s.week}`, w ? `${short(w.start)} to ${short(w.end)}, ${plural(todo.length, 'task')} left` : '')}
@@ -1218,7 +1227,21 @@ function linkGroups(){
     ['Google', [...g('gmail', 'Gmail', e => `https://mail.google.com/mail/?${au(e)}`), ['Meet', 'https://meet.google.com/', 'Classes and meetings'], ...g('calendar', 'Calendar', e => `https://calendar.google.com/calendar/r?${au(e)}`), ['Classroom', 'https://classroom.google.com/', 'Notices and submissions'], ...g('drive', 'Drive', e => `https://drive.google.com/drive/?${au(e)}`)]]];
 }
 const linkGrp = ([h, ls]) => `<div class="gh"><h2>${h}</h2></div><div class="grp">${ls.map(([n, u, d]) => ext(u, `<span class="x">${esc(n)}</span><span class="v sub">${esc(d)}</span>`, 'row')).join('')}</div>`;
-function linksHtml(){ const g = linkGroups(); return `<div class="cols even"><div>${linkGrp(g[0])}${linkGrp(g[2])}</div><div>${linkGrp(g[1])}</div></div>`; }
+function imsSet(){
+  if (!canApp) return '';
+  return `<div class="gh"><h2>Open myIMS links in</h2></div>${seg('ims', imsApp ? 'app' : 'web', [['web', 'Website'], ['app', 'myIMS app']], 'Open myIMS links in')}
+    <p class="gf">${imsApp ? `The app opens on its own screen, then you find the video or quiz there. To go straight to one, tap More on the task and choose the website. <button class="lnk" data-do="imssetup">Set up again</button>` : 'The website goes straight to each video. The app can only be opened, because IMS has no links into it.'}</p>`;
+}
+function imsSheet(){
+  openSheet({title: 'Open links in the myIMS app', save: 'Use the app', html: `<p class="gf" style="padding:0 4px">IMS has no links into its app, so an Apple shortcut has to open it. You make it once.</p>
+    <ol class="steps"><li><a class="lnk" href="shortcuts://create-shortcut">Make a new shortcut</a>. This opens the Shortcuts app.</li>
+      <li>Add the action <b>Open App</b>, tap <b>App</b> and choose myIMS.</li>
+      <li>Name the shortcut exactly <b>${IMS_SHORTCUT}</b> and save it.</li>
+      <li>Come back here and <a class="lnk" href="${IMS_APP}">try it</a>. If myIMS opens, tap Use the app.</li></ol>
+    <p class="gf" style="padding:0 4px">If it says it can't find the shortcut, check the name. No myIMS on this iPad? <a class="lnk" href="https://apps.apple.com/in/app/myims-3-0-2024-version/id1660922261" target="_blank" rel="noopener">Get it from the App Store</a>.</p>`,
+    async submit(){ imsApp = true; keep.set('ims', 'app'); stale = true; toast('myIMS links now open the app'); }});
+}
+function linksHtml(){ const g = linkGroups(); return `<div class="cols even"><div>${linkGrp(g[0])}${imsSet()}${linkGrp(g[2])}</div><div>${linkGrp(g[1])}</div></div>`; }
 function batchHtml(args){
   const b = mem(`/api/batch?batch=${args[0]}`) || mem('/api/batch'), rules = args[0] === 'rules', me = b.me?.cgpa;
   const top = `<div class="segs">${seg('batch', rules ? 'rules' : 'batch', [['batch', 'Batch'], ['rules', 'BITS rules']], 'Page')}</div>`;
@@ -1234,7 +1257,7 @@ function batchHtml(args){
 let menuFrom = null, menuRuns = [];
 function openMenu(items, x, y, from){
   const m = $('#menu'); items = items.filter(Boolean); menuFrom = from || document.activeElement; menuRuns = items.map(i => i.run);
-  m.innerHTML = items.map((i, k) => i.note ? `<p>${esc(i.note)}</p>` : i.href ? `<a role="menuitem" href="${esc(i.href)}" ${i.out ? 'target="_blank" rel="noopener"' : ''}>${esc(i.label)}</a>` : `<button role="menuitem" data-run="${k}">${esc(i.label)}</button>`).join('');
+  m.innerHTML = items.map((i, k) => i.note ? `<p>${esc(i.note)}</p>` : i.href ? `<a role="menuitem" ${i.web ? web(i.href) : i.out ? to(i.href) : `href="${esc(i.href)}"`}>${esc(i.label)}</a>` : `<button role="menuitem" data-run="${k}">${esc(i.label)}</button>`).join('');
   m.hidden = false; const r = m.getBoundingClientRect();
   m.style.left = Math.max(10, Math.min(x - r.width / 2, innerWidth - r.width - 10)) + 'px';
   m.style.top = (y + r.height + 12 > innerHeight ? Math.max(10, y - r.height - 12) : y + 8) + 'px';
@@ -1272,7 +1295,7 @@ function openFind(){
 }
 function findRun(q){
   const s = mem(SHEET), k = slug(q), w = q.toLowerCase().split(/\s+/).filter(Boolean), has = t => w.every(x => (t || '').toLowerCase().includes(x)), out = [], qs = encodeURIComponent(q.trim());
-  const row = (href, t, sub, o) => `<a class="row" href="${esc(href)}" ${o ? 'target="_blank" rel="noopener"' : ''} data-find><span class="x t">${esc(t)}</span><span class="v sub">${esc(sub || '')}</span></a>`;
+  const row = (href, t, sub, o) => `<a class="row" ${o ? to(href) : `href="${esc(href)}"`} data-find><span class="x t">${esc(t)}</span><span class="v sub">${esc(sub || '')}</span></a>`;
   const add = (h, rows) => rows.length && out.push(`<div class="gh sm"><h2>${h}</h2></div><div class="grp">${rows.join('')}</div>`);
   add('Go to', ORDER.filter(p => !k || has(PAGES[p].name + ' ' + (PAGES[p].title || ''))).slice(0, k ? 4 : 12).map(p => row('#/' + p, PAGES[p].title || PAGES[p].name, p.startsWith('gmat') ? 'GMAT' : p.startsWith('bits') ? 'BITS' : '')));
   if (k && s) {
@@ -1333,7 +1356,8 @@ const DO = {
   unlink: b => { $('#sheet [name=url]').value = ''; b.closest('form').requestSubmit(); },
   ans: b => answer(b.dataset.v), reveal, again: b => again(!!b.dataset.v), takeback: takeBack, qprev: () => qStep(-1), qnext: () => qStep(1), qopen: qNextOpen, leaveset: () => { P.set = null; draw(); },
   clock: () => { if (P.t0 == null) P.t0 = Date.now(); else { P.held = secs(); P.t0 = null; } clockTick(); },
-  seg: b => { const {k, v} = b.dataset; if (k === 'calc') { calcReset(v); draw(); } else if (k === 'batch') go('bits/batch' + (v === 'rules' ? '/rules' : '')); else if (k === 'year') go('bits/batch/' + v); else { P.f[k] = v; keep.set('qf', P.f); draw(); } },
+  imssetup: imsSheet,
+  seg: b => { const {k, v} = b.dataset; if (k === 'ims') { if (v === 'app') { if (!imsApp) imsSheet(); } else { imsApp = false; keep.set('ims', 'web'); draw(); } } else if (k === 'calc') { calcReset(v); draw(); } else if (k === 'batch') go('bits/batch' + (v === 'rules' ? '/rules' : '')); else if (k === 'year') go('bits/batch/' + v); else { P.f[k] = v; keep.set('qf', P.f); draw(); } },
   mock: b => mockSheet(b.dataset.n), newmock: newMock, newerr: newErr, err: b => errDone(b.dataset.n, b.dataset.v), marks: b => marksSheet(b.dataset.n),
   calcadd: b => calcAdd(+b.dataset.v), calcterm: calcTerm, calcreset: () => { calcReset(); draw(); }, calcdel: b => { const [i, j] = b.dataset.v.split(','); CALC.terms[i].rows.splice(j, 1); draw(); },
 };
