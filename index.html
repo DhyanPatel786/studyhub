@@ -8,7 +8,7 @@
 <meta name="format-detection" content="telephone=no">
 <meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme:light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme:dark)">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-UBI8np56pzJ8K1CRWlFveKhub1NWJsw/FjZf00SA/Qg=' 'sha256-mDC0j+0HU8QyyBBppj0bPG1aNTUSSXAdk5IP8Wex0pU=' 'sha256-J+6vcIYd7g3l42AloC1k8F+MulVFmnfYVYWfOCg9dIY=' 'sha256-YmoKMY+6lLHOEbUS8KDeaCkfbEbhMl7l/MJsOSjfab4='; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-UBI8np56pzJ8K1CRWlFveKhub1NWJsw/FjZf00SA/Qg=' 'sha256-PiI3Q61yS9Xeqmtc6CruxCsU5DXxY0igZsPwpSxWqzg=' 'sha256-gkIx7m1HNbWFwN/XSY06PsS7+799s9nouABmQQ58Ddw=' 'sha256-PkiHgWfADy3eVsthiCCP4wsjCjrJgQcwrcuDeuTak/0=' 'sha256-YmoKMY+6lLHOEbUS8KDeaCkfbEbhMl7l/MJsOSjfab4='; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-180.png">
@@ -480,7 +480,7 @@ const SH = (() => {
       if ((m = u.match(/\/courses\/(\d+)$/))) { const c = d.find(x => x.id === +m[1]); if (c) Object.assign(c, j); }
       else if ((m = u.match(/\/components\/(\d+)\/(avg|log)$/))) for (const c of d) {
         const x = c.components.find(x => x.id === +m[1]); if (!x) continue;
-        for (const k in j) if (k !== 'clear' && (j[k] != null || k === 'class_avg')) x[k] = j[k];
+        for (const k in j) if (k !== 'clear' && (j[k] != null || k === 'class_avg' || k === 'class_sd')) x[k] = j[k];
         for (const k of (j.clear || '').split(',').filter(Boolean)) x[k] = null;
         const s = c.components.filter(x => x.marks != null && x.weightage), r2 = n => Math.round(n * 100) / 100;
         c.earned = r2(s.reduce((a, x) => a + x.marks / (x.max_marks || x.weightage) * x.weightage, 0)); c.evaluated = r2(s.reduce((a, x) => a + x.weightage, 0));
@@ -508,10 +508,25 @@ const SH = (() => {
       return structuredClone(data[path].filter(e => e.start.slice(0, 10) >= a && e.start.slice(0, 10) <= b));
     }
     const key = url in data ? url : path in data ? path : url;
+    if (path === '/api/predict/basis' && !(key in data)) return {};   // a copy made before the laptop knew about it
     if (!(key in data)) throw new Error("This isn't in the iPad app.");
     const d = structuredClone(data[key]);
     for (const o of box) change(path, d, o);
     if (path === '/api/gmat/sheet') now(d);
+    if ((path === '/api/history' || path === '/api/cgpa') && box.some(o => /\/courses\/\d+$/.test(o.url) && 'grade' in o.json)) {   // a grade entered here and not on the laptop yet
+      const cs = new Map(read('/api/courses').map(c => [c.id, c])), P = {'A': 10, 'A-': 9, 'B': 8, 'B-': 7, 'C': 6, 'C-': 5, 'D': 4, 'E': 2};
+      const sum = l => l.reduce(([p, u], c) => P[c.grade] && c.units && c.kind !== 'NOGPA' ? [p + P[c.grade] * c.units, u + c.units] : [p, u], [0, 0]);
+      if (path === '/api/cgpa') { const [p, u] = sum([...cs.values()]); d.actual = u ? PRED.rnd(p / u, 2) : null; d.actual_units = u; }
+      else {
+        let tp = 0, tu = 0;
+        for (const t of d.terms) {
+          for (const c of t.courses) c.grade = cs.get(c.id)?.grade ?? null;
+          const [p, u] = sum(t.courses); tp += p; tu += u; t.sgpa = u ? PRED.rnd(p / u, 2) : null; t.cgpa = u ? PRED.rnd(tp / tu, 2) : null;
+        }
+        const all = d.terms.flatMap(t => t.courses);
+        for (const r of d.requirements) { const m = all.filter(c => c.kind === r.kind), add = l => l.reduce((a, c) => a + (c.units || 0), 0); r.done = add(m.filter(c => c.grade)); r.in_progress = add(m.filter(c => !c.grade)); }
+      }
+    }
     if (path === '/api/today') {
       for (const o of box) { const m = o.url.match(/\/components\/(\d+)\/log$/); if (!m) continue;
         for (const x of [...d.upcoming, ...d.pending_log]) if (x.id === +m[1]) { if (o.json.marks != null) x.marks = o.json.marks; if ((o.json.clear || '').includes('marks')) x.marks = null; } }
@@ -623,6 +638,136 @@ const SH = (() => {
 
 </script>
 <script>
+/* Grade and CGPA prediction: the same rules as studyhub/predict.py, so the iPad works them out offline.
+   Change both together. tests/test_predict.py compares them number by number. */
+'use strict';
+const PRED = (() => {
+  const GRADES = ['A', 'A-', 'B', 'B-', 'C', 'C-', 'D', 'E'], POINTS = {'A': 10, 'A-': 9, 'B': 8, 'B-': 7, 'C': 6, 'C-': 5, 'D': 4, 'E': 2};
+  const TERMS = ['1-1', '1-2', 'ST-1', '2-1', '2-2', 'PS-1', 'ST-2', '3-1', '3-2', '4-1', '4-2'];
+  const CUT = {'A': 1.45, 'A-': 1.28, 'B': 1.12, 'B-': 1.0, 'C': 0.86, 'C-': 0.72, 'D': 0.55};
+  const RELIABILITY = 0.12, SPREAD = 0.18, CUT_DOUBT = 0.08, MIN_SHARE = 0.10, RATIO_STEP = 0.15, COURSE_SD = 1.51, Z80 = 1.2816;
+  const rnd = (x, n = 2) => Math.floor(x * 10 ** n + 0.5 + 1e-9) / 10 ** n, sum = a => a.reduce((x, y) => x + y, 0);
+  function phi(z){
+    const x = Math.abs(z) / Math.sqrt(2), t = 1 / (1 + 0.3275911 * x);
+    const e = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x);
+    return z >= 0 ? (1 + e) / 2 : (1 - e) / 2;
+  }
+  const gradeFor = (r, cut) => GRADES.slice(0, -1).find(g => r >= cut[g]) || 'E';
+  function course(components, basis){
+    basis = basis || {};
+    const total = Math.max(100, sum(components.map(c => c.weightage || 0))), done = components.filter(c => c.marks != null && c.weightage), seen = done.filter(c => c.class_avg);
+    const w = (c, v) => v / (c.max_marks || c.weightage) * c.weightage;
+    const scored = sum(done.map(c => w(c, c.marks))), of = sum(done.map(c => c.weightage)), left = Math.max(0, total - of);
+    const out = {scored: rnd(scored), of: rnd(of), total_weight: rnd(total), remaining_weight: rnd(left), method: 'none'};
+    if (!done.length) return out;
+    const known = sum(seen.map(c => c.weightage)), f = Math.min(1, known / total);
+    if (f < MIN_SHARE) return {...out, method: 'not enough', why: seen.length < done.length ? 'Add the class average' + (done.length > 1 ? 's' : '') : 'Less than 10% of the course is graded'};
+    const p = sum(seen.map(c => w(c, c.marks))), muP = sum(seen.map(c => w(c, c.class_avg))), rel = s => s / (s + RELIABILITY);
+    const sds = seen.map(c => [c.weightage / total, w(c, c.class_sd || 0) || SPREAD * c.weightage]), spread = seen.every(c => c.class_sd);
+    const varP = sum(sds.flatMap(([fa, a], i) => sds.map(([fb, b], j) => a * b * (i === j ? 1 : Math.sqrt(rel(fa) * rel(fb))))));
+    const sdP = Math.sqrt(varP), rest = total - known, muR = muP / known * rest, sdR = sdP / known * rest, r = rest > 0 ? Math.sqrt(rel(f) * rel(1 - f)) : 1;
+    const mu = muP + muR, ratio = p / muP, pulled = (p + muR + r * (p - muP) / sdP * sdR) / mu, keep = Math.min(1, Math.max(0, (f - 0.35) / 0.2));
+    const final = keep * ratio + (1 - keep) * pulled, cv = Math.sqrt(varP + sdR * sdR + 2 * r * sdP * sdR) / mu, cut = {};
+    GRADES.slice(0, -1).forEach((g, i) => { let c = CUT[g]; if (spread && basis.share_z) c = (c + 1 + basis.share_z[i] * cv) / 2; cut[g] = c - (basis.shift || 0) * RATIO_STEP; });
+    const sd = Math.sqrt((sdR * Math.sqrt(Math.max(0, 1 - r * r)) / mu) ** 2 + CUT_DOUBT ** 2);
+    const least = [...GRADES.slice(0, -1).map(g => phi((final - cut[g]) / sd)), 1], chance = least.map((a, i) => i ? a - least[i - 1] : a);
+    const likely = gradeFor(final, cut), hi = GRADES[least.findIndex(a => a >= 0.1)], lo = GRADES[least.findIndex(a => a >= 0.9)];
+    const open = components.filter(c => c.marks == null && c.weightage), needed = {};
+    GRADES.slice(0, -1).forEach((g, i) => {
+      const req = Math.max(0, cut[g] * mu - scored);
+      needed[g] = {weighted: rnd(req), pct_of_rest: left ? rnd(req / left * 100, 1) : null, possible: req <= left + 1e-9, times_avg: left ? rnd(req / (muP / known * left)) : null, chance: rnd(least[i] * 20, 0) * 5};
+      if (left && open.length === 1 && open[0].max_marks && Math.abs(open[0].weightage - left) < 0.5) needed[g].raw = {name: open[0].name, marks: rnd(req / left * open[0].max_marks, 1), of: open[0].max_marks};
+    });
+    const e = sum(chance.map((c, i) => c * POINTS[GRADES[i]]));
+    return {...out, method: 'class average', class_avg: rnd(muP), ratio: rnd(ratio, 3), above_avg_pct: rnd((ratio - 1) * 100, 1), now: gradeFor(ratio, cut), likely, range: [lo, hi],
+      expected_points: rnd(e, 3), points_var: rnd(sum(chance.map((c, i) => c * (POINTS[GRADES[i]] - e) ** 2)), 3), chance: Object.fromEntries(chance.map((c, i) => [GRADES[i], rnd(c * 20, 0) * 5])),
+      needed, graded_share: rnd(f * 100, 0), cutoffs: Object.fromEntries(Object.entries(cut).map(([g, c]) => [g, rnd(c, 3)])), spread_known: spread,
+      scenarios: {conservative: {grade: lo}, central: {grade: likely}, optimistic: {grade: hi}},
+      why: `${Math.abs(rnd((ratio - 1) * 100, 0))}% ${ratio >= 1 ? 'above' : 'below'} the class average, with ${rnd(f * 100, 0)}% of the course compared`};
+  }
+  const order = t => { const i = TERMS.indexOf(t); return i < 0 ? 99 : i; }, dept = c => (c || '').split(' ')[0];
+  const units = rows => sum(rows.map(c => c.units)), mean = rows => sum(rows.map(c => c.units * POINTS[c.grade])) / units(rows);
+  function guess(past, code, split, home){
+    const m = mean(past); if (!split) return m;
+    const same = past.filter(c => (dept(c.code) === home) === (dept(code) === home));
+    return (sum(same.map(c => POINTS[c.grade])) + 4 * m) / (same.length + 4);
+  }
+  function selfTest(graded, waiting){
+    const by = {}; for (const c of graded) by[dept(c.code)] = (by[dept(c.code)] || 0) + c.units;
+    const home = Object.keys(by).sort().reduce((a, d) => a === '' || by[d] > by[a] ? d : a, ''), terms = [...new Set(graded.map(c => c.term))].sort((a, b) => order(a) - order(b));
+    let n = 0, courses = 0, miss = 0; const sem = [0, 0], crs = [0, 0];
+    for (let i = 1; i < terms.length; i++) {
+      if (waiting.has(terms[i])) continue;
+      const past = graded.filter(c => terms.indexOf(c.term) < i), now = graded.filter(c => c.term === terms[i]), real = mean(now), u = units(now);
+      n++; courses += now.length;
+      for (const s of [0, 1]) {
+        const g = now.map(c => guess(past, c.code, !!s, home)), e = sum(g.map((x, k) => x * now[k].units)) / u - real;
+        sem[s] += Math.abs(e); crs[s] += sum(g.map((x, k) => (x - POINTS[now[k].grade]) ** 2));
+        if (!s) miss += e * e - COURSE_SD ** 2 * (sum(now.map(c => c.units ** 2)) / u ** 2 + 1 / past.length);
+      }
+    }
+    return {home, n, courses, split: n >= 3 && sem[1] < sem[0] && crs[1] < crs[0], avg_miss: n ? rnd(sem[0] / n) : null, drift: n ? Math.max(0, miss / (n + 2)) : 0.25};
+  }
+  function cgpa(courses, remaining, basis){
+    const rows = courses.filter(c => c.term && c.units && c.kind !== 'NOGPA' && (c.status !== 'dropped' || c.grade)), counted = rows.filter(c => c.grade in POINTS), graded = counted.filter(c => !c.term.startsWith('PS'));
+    if (!graded.length) return {};
+    const U = units(counted), pts = mean(counted) * U, st = selfTest(graded, new Set(rows.filter(c => !c.grade).map(c => c.term))), level = mean(graded), n = graded.length, m = sum(graded.map(c => POINTS[c.grade])) / n;
+    const v = (sum(graded.map(c => (POINTS[c.grade] - m) ** 2)) + 8 * COURSE_SD ** 2) / (n + 8), levelVar = v / n + st.drift; let fromMarks = 0;
+    const ahead = rows.filter(c => !c.grade).map(c => {
+      const p = course(c.components || [], basis);
+      if (p.likely && p.graded_share >= 35) { fromMarks++; return [c.units, p.expected_points, p.points_var, 0]; }
+      return [c.units, guess(graded, c.code, st.split, st.home), v, 1];
+    });
+    const plan = sum(ahead.map(a => a[0])), look = extra => {
+      const u = plan + extra; if (!u) return [level, 0];
+      return [(sum(ahead.map(a => a[0] * a[1])) + extra * level) / u, Math.sqrt(sum(ahead.map(a => a[0] ** 2 * a[2])) + extra * 3 * v + (sum(ahead.map(a => a[0] * a[3])) + extra) ** 2 * levelVar) / u];
+    };
+    const fut = plan + remaining, [s1, d1] = look(0), [s2, d2] = look(remaining), clip = x => Math.min(10, Math.max(2, x)), after = (s, u) => (pts + s * u) / (U + u), scenarios = {}, targets = {};
+    for (const [k, z] of [['conservative', -Z80], ['central', 0], ['optimistic', Z80]]) { const a = clip(s1 + z * d1), b = clip(s2 + z * d2); scenarios[k] = {sgpa: rnd(a), next: rnd(after(a, plan)), final: rnd(after(b, fut))}; }
+    for (const t of [8, 8.5, 9]) { const need = fut ? (t * (U + fut) - pts) / fut : null; targets[t.toFixed(1)] = {sgpa_needed: need != null ? rnd(need) : null, possible: need != null && need <= 10, chance: fut && d2 && need <= 10 ? rnd(phi((s2 - need) / d2) * 20, 0) * 5 : fut ? 0 : null}; }
+    return {cgpa: rnd(pts / U), graded_units: U, level: rnd(level), planned_units: plan, remaining_units: remaining, from_marks: fromMarks, ahead: ahead.length, scenarios, targets,
+      test: {semesters: st.n, courses: st.courses, avg_miss: st.avg_miss, split: st.split, home: st.home}};
+  }
+  /* --- the words both apps show, so they always say the same --- */
+  const an = g => `${/^[AE]/.test(g) ? 'an' : 'a'} ${g}`, f2 = x => x.toFixed(2);
+  function courseText(p){
+    if (!p || p.method === 'none') return null;
+    if (p.method !== 'class average') return {head: 'Not enough data for a grade yet', why: `${p.why}. So far ${p.scored} of ${p.of}.`, chances: '', needs: []};
+    const [lo, hi] = p.range, i = GRADES.indexOf(p.likely), sure = lo === hi;
+    const needs = p.remaining_weight > 0 ? GRADES.slice(Math.max(0, i - 2), i + 1).filter(g => g !== 'E').map(g => {
+      const n = p.needed[g]; if (!n.possible) return [g, 'Out of reach'];
+      if (!n.weighted) return [g, 'You already have enough, if the class average holds'];
+      return [g, `${n.raw ? `${n.raw.marks} of ${n.raw.of} in ${n.raw.name}` : `${n.weighted} of the ${p.remaining_weight} left`} (${n.times_avg} times the class average)`];
+    }) : [];
+    return {head: `Around ${an(p.likely)}`, range: sure ? '' : `${lo} to ${hi}`, why: `${p.why}.${p.spread_known ? '' : ' Cut-offs are a rule of thumb: your professor sets the real ones.'}`,
+      chances: GRADES.filter(g => p.chance[g] >= 5).map(g => `${g} ${p.chance[g]}%`).join(', ') + (GRADES.some(g => p.chance[g] > p.chance[p.likely]) ? `. ${p.likely} is the middle of these` : ''), needs};
+  }
+  function cgpaText(p, rec){
+    if (!p || !p.scenarios) return null;
+    const s = p.scenarios, r = k => `${f2(s.conservative[k])} to ${f2(s.optimistic[k])}`, t = p.test, pl = p.place;
+    return {next: f2(s.central.next), nextRange: r('next'), sgpa: f2(s.central.sgpa), sgpaRange: r('sgpa'), final: f2(s.central.final), finalRange: r('final'),
+      why: t.split ? `From your past grades, with ${t.home} courses counted apart from the rest.` : `Assumes you keep your usual average of ${f2(p.level)}, not counting PS-1.`,
+      doubt: t.semesters ? `Tested by hiding your past semesters: this rule missed SGPA by ${f2(t.avg_miss)} on average over ${t.semesters}. The ranges should hold about 8 times in 10.` : '',
+      targets: Object.entries(p.targets).map(([k, v]) => [k, v.possible ? v.sgpa_needed <= 2 ? 'Any passing grades' : f2(v.sgpa_needed) : 'Not reachable', v.possible ? v.chance < 5 ? 'very unlikely' : v.chance > 95 ? 'very likely' : `about ${v.chance}% likely` : '']),
+      place: pl ? `You're ahead of ${pl.ahead_of}% of ${pl.branch} students at your stage. Someone in that spot in the batch a year ahead has ${f2(pl.older_cgpa)}.` : '',
+      record: !rec ? '' : [rec.checked ? `Checked against real grades, from your marks: ${rec.right} of ${rec.checked} right, ${rec.within_one} within one grade.` : '', rec.no_marks ? `${rec.no_marks} more had no marks to go on, so they don't count.` : '',
+        rec.yours ? `Your own guesses: ${rec.you_right} of ${rec.yours} right.` : '', rec.waiting ? `${rec.waiting} predictions are waiting for a real grade.` : ''].filter(Boolean).join(' ')};
+  }
+  /* one menu for both: the grade you expect, or the real one once it's out */
+  function gradeMenu(c, expected){
+    const o = (v, t, on) => `<option value="${v}"${on ? ' selected' : ''}>${t}</option>`;
+    return o('', c.grade ? 'Not out yet' : 'Expect', false) + `<optgroup label="Grade is out">${GRADES.map(g => o('g:' + g, `${g}, final`, g === c.grade)).join('')}</optgroup><optgroup label="I expect">${GRADES.map(g => o('e:' + g, g, !c.grade && g === expected)).join('')}</optgroup>`;
+  }
+  function gradePick(c, v){   // what to save: the grade is only touched when it is what changed
+    if (v.startsWith('g:')) return {grade: v.slice(2)};
+    return {...(c.grade && {grade: null}), ...((v || !c.grade) && {expected: v.slice(2) || null})};
+  }
+  return {course, cgpa, courseText, cgpaText, gradeMenu, gradePick, rnd, GRADES, POINTS};
+})();
+if (typeof module !== 'undefined') module.exports = PRED;
+
+</script>
+<script>
 /* StudyHub for iPad. Everything it shows and saves is on the iPad (core.js); core.js also syncs with the laptop. */
 'use strict';
 const $ = (s, el = document) => el.querySelector(s), $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -694,14 +839,14 @@ const SHEET = '/api/gmat/sheet', COURSES = '/api/courses', LOG = '/api/gmat';
 
 /* ---------- pages ---------- */
 const PAGES = {
-  'today': {name: 'Today', icon: 'today', area: 'today', urls: [SHEET, '/api/today', COURSES, '/api/history', '/api/cgpa', '/api/calendar?days=14', '/api/mail?limit=30', '/api/accounts'], html: todayHtml},
+  'today': {name: 'Today', icon: 'today', area: 'today', urls: [SHEET, '/api/today', COURSES, '/api/history', '/api/cgpa', '/api/predict/basis', '/api/calendar?days=14', '/api/mail?limit=30', '/api/accounts'], html: todayHtml},
   'gmat/plan': {name: 'Plan', icon: 'plan', area: 'gmat', urls: [SHEET], html: planHtml, after: planAfter},
   'gmat/questions': {name: 'Questions', icon: 'questions', area: 'gmat', urls: [SHEET], html: qHtml, after: qAfter},
   'gmat/homework': {name: 'Homework', icon: 'homework', area: 'gmat', urls: [SHEET], html: hwHtml},
   'gmat/mocks': {name: 'Mocks', icon: 'mocks', area: 'gmat', urls: [SHEET, LOG], html: mocksHtml},
   'gmat/errors': {name: 'Error log', icon: 'errors', area: 'gmat', urls: [LOG], html: errorsHtml},
-  'bits/courses': {name: 'Courses', title: 'This semester', icon: 'courses', area: 'bits', urls: [COURSES, '/api/accounts'], more: courseUrls, html: coursesHtml},
-  'bits/grades': {name: 'Grades', icon: 'grades', area: 'bits', urls: ['/api/history', '/api/cgpa', '/api/predict/cgpa', COURSES], html: gradesHtml},
+  'bits/courses': {name: 'Courses', title: 'This semester', icon: 'courses', area: 'bits', urls: [COURSES, '/api/predict/basis', '/api/accounts'], more: courseUrls, html: coursesHtml},
+  'bits/grades': {name: 'Grades', icon: 'grades', area: 'bits', urls: ['/api/history', '/api/cgpa', '/api/predict/basis', COURSES], html: gradesHtml},
   'bits/cgpa': {name: 'CGPA', title: 'CGPA calculator', icon: 'cgpa', area: 'bits', urls: ['/api/history', COURSES], html: calcHtml, after: calcOut},
   'bits/papers': {name: 'Papers', title: 'Past papers', icon: 'papers', area: 'bits', urls: [COURSES], more: courseUrls, html: papersHtml, after: papersAfter},
   'bits/links': {name: 'Links', icon: 'links', area: 'bits', urls: ['/api/accounts', SHEET], html: linksHtml},
@@ -1130,37 +1275,37 @@ async function errDone(id, result){
 
 /* ---------- BITS: courses ---------- */
 const mine = () => (mem(COURSES) || []).filter(c => c.status === 'current' || (c.components.length && !['done', 'dropped'].includes(c.status)));
-function courseUrls(){ return mine().flatMap(c => [`/api/files?course_id=${c.id}`, ...(c.components.length && c.status === 'current' ? [`/api/predict/course/${c.id}`] : [])]); }
+function courseUrls(){ return mine().flatMap(c => [`/api/files?course_id=${c.id}`]); }
 const evalSub = x => [x.date && `${fmt(x.date)}, ${inDays(x.date)}`, x.start && (/^\d\d:\d\d$/.test(x.start) ? t12(x.start) : x.start), x.room && 'Room ' + x.room, x.weightage != null && `${x.weightage}%`, x.nature].filter(Boolean).join(', ');
 const evalRow = (x, log) => `<button class="row" data-do="marks" data-n="${x.id}"><span class="x"><span class="t">${esc(x.title || x.code ? `${x.title || x.code}: ${x.name}` : x.name)}</span><span class="s">${esc(evalSub(x))}</span></span><span class="v">${x.marks != null ? `<b>${x.marks}</b>${(x.max_marks ?? x.weightage) != null ? `<span class="sub"> of ${x.max_marks ?? x.weightage}</span>` : ''}` : log || (x.date && x.date <= today()) ? '<span class="lnk">Add marks</span>' : ''}</span></button>`;
-function predText(p){
-  if (!p || p.method === 'none') return '';
-  if (p.method !== 'class average') return `So far ${p.scored} of ${p.of} (${p.pct}%), roughly a ${p.now}. Add class averages for an estimate against the class.`;
-  const s = p.scenarios;
-  return `You're at ${p.ratio} times the class average, which reads as a ${p.now} now.${p.remaining_weight > 0 ? ` Keep that pace and it ends as ${s.central.grade} (${s.conservative.grade} to ${s.optimistic.grade}).` : ''}`;
+const BASIS = '/api/predict/basis', basis = () => mem(BASIS) || {};
+function predHtml(c){
+  const t = PRED.courseText(PRED.course(c.components, basis())); if (!t) return '';
+  return `<div class="gh sm"><h2>${esc(t.head)}</h2>${t.range ? `<span class="sub end">${esc(t.range)}</span>` : ''}</div><div class="grp">${t.chances ? `<div class="row"><span class="x"><span class="s">Rough chances</span>${esc(t.chances)}</span></div>` : ''}${t.needs.map(([g, n]) => `<div class="row"><span class="x"><span class="s">For ${esc(g)}</span>${esc(n)}</span></div>`).join('')}</div><p class="gf">${esc(t.why)}</p>`;
 }
 function coursesHtml(){
   const cs = mine(); if (!cs.length) return `<p class="empty">No courses marked for this semester. Pick them on the laptop, then sync.</p>`;
   const who = mem('/api/accounts')?.mail, au = who ? `authuser=${encodeURIComponent(who)}` : '';
-  return cs.map(c => { const fs = mem(`/api/files?course_id=${c.id}`) || [], p = predText(mem(`/api/predict/course/${c.id}`)); let ho = {}; try { ho = JSON.parse(c.handout || 'null')?.sections || {}; } catch {}
+  return cs.map(c => { const fs = mem(`/api/files?course_id=${c.id}`) || [], p = predHtml(c); let ho = {}; try { ho = JSON.parse(c.handout || 'null')?.sections || {}; } catch {}
     return `<div class="gh"><h2>${esc(c.title || c.code)}</h2><span class="sub end">${esc([c.code, c.units && `${c.units} units`, c.ic && `IC ${c.ic}`].filter(Boolean).join(', '))}</span></div>
       <div class="grp">${c.components.map(x => evalRow(x)).join('') || '<div class="row sub">No evaluations yet. Read its handout on the laptop.</div>'}
       ${c.evaluated ? `<div class="row"><span class="x">Scored so far</span><span class="v"><b>${c.earned}</b> <span class="sub">of ${c.evaluated}</span></span></div>` : ''}
       <a class="row" href="#/bits/papers/${encodeURIComponent(c.code)}"><span class="x">Past papers</span><span class="v sub">${fs.length || ''}</span>${CHEV}</a>
       ${ext(`https://mail.google.com/mail/?${au}#search/${encodeURIComponent(`"${c.code}"`)}`, '<span class="x">Emails</span><span class="v sub">Gmail</span>', 'row')}
       ${ext(c.classroom ? `${c.classroom}?${au}` : 'https://classroom.google.com/', '<span class="x">Classroom</span><span class="v sub">Google</span>', 'row')}
-      ${[['chamber', 'Chamber hour'], ['makeup', 'Make-up'], ['grading', 'Passing rule'], ['notices', 'Notices']].filter(([k]) => ho[k]).map(([k, l]) => `<div class="row"><span class="x"><span class="s">${l}</span>${esc(ho[k])}</span></div>`).join('')}</div>${p ? `<p class="gf">${esc(p)}</p>` : ''}`; }).join('');
+      ${[['chamber', 'Chamber hour'], ['makeup', 'Make-up'], ['grading', 'Passing rule'], ['notices', 'Notices']].filter(([k]) => ho[k]).map(([k, l]) => `<div class="row"><span class="x"><span class="s">${l}</span>${esc(ho[k])}</span></div>`).join('')}</div>${p}`; }).join('');
 }
 function marksSheet(id){
   let c, x; for (c of mem(COURSES)) if ((x = c.components.find(x => x.id === +id))) break;
   if (!x) return;
-  openSheet({title: x.name, save: 'Save', html: `<p class="gf" style="padding:0 4px 12px"><b>${esc(c.title || c.code)}</b><br>${esc(evalSub(x))}</p><div class="grp">${fld('Marks', 'marks', 'number', x.marks, 'step="0.01" inputmode="decimal"')}${fld('Out of', 'max_marks', 'number', x.max_marks ?? x.weightage, 'step="0.01" inputmode="decimal"')}${fld('Class average', 'avg', 'number', x.class_avg, 'step="0.01" inputmode="decimal"')}</div>
+  openSheet({title: x.name, save: 'Save', html: `<p class="gf" style="padding:0 4px 12px"><b>${esc(c.title || c.code)}</b><br>${esc(evalSub(x))}</p><div class="grp">${fld('Marks', 'marks', 'number', x.marks, 'step="0.01" inputmode="decimal"')}${fld('Out of', 'max_marks', 'number', x.max_marks ?? x.weightage, 'step="0.01" inputmode="decimal"')}${fld('Class average', 'avg', 'number', x.class_avg, 'step="0.01" inputmode="decimal"')}${fld('Class spread', 'sd', 'number', x.class_sd, 'step="0.01" min="0" inputmode="decimal" placeholder="Std. deviation, if given"')}</div>
       ${AREA('notes', 'What went wrong').replace('></textarea>', `>${esc(x.notes || '')}</textarea>`)}<p class="gf">Add the class average when it's announced. It's what makes the grade estimate useful.</p>`, async submit(f){
     if (f.marks !== String(x.marks ?? '') || f.max_marks !== String(x.max_marks ?? x.weightage ?? '') || f.notes !== (x.notes || '')) {
       const clear = [f.marks === '' && x.marks != null && 'marks', f.notes === '' && x.notes && 'notes'].filter(Boolean).join(',');
       await SH.api(`/api/components/${id}/log`, {json: {marks: n0(f.marks), max_marks: n0(f.max_marks), notes: f.notes || null, ...(clear && {clear})}});
     }
     if (f.avg !== String(x.class_avg ?? '')) await SH.api(`/api/components/${id}/avg`, {json: {class_avg: n0(f.avg)}});
+    if (f.sd !== String(x.class_sd ?? '')) await SH.api(`/api/components/${id}/avg`, {json: {class_sd: n0(f.sd)}});
     await refresh(); stale = true; toast('Saved');
   }});
 }
@@ -1168,22 +1313,25 @@ function marksSheet(id){
 /* ---------- Grades, CGPA ---------- */
 const expect = c => { const x = (mem(COURSES) || []).find(x => x.id === c.id); return x ? x.expected : c.expected; };
 function projected(){
-  let q = 0, u = 0;
-  for (const t of mem('/api/history').terms) for (const c of t.courses) { const g = c.grade || expect(c); if (c.kind !== 'NOGPA' && GP[g] && c.units > 0) { q += GP[g] * c.units; u += c.units; } }
+  let q = 0, u = 0; const full = new Map((mem(COURSES) || []).map(c => [c.id, c]));
+  for (const t of mem('/api/history').terms) for (const c of t.courses) { const g = c.grade || expect(c) || PRED.course(full.get(c.id)?.components || [], basis()).likely; if (c.kind !== 'NOGPA' && GP[g] && c.units > 0) { q += GP[g] * c.units; u += c.units; } }
   return u ? q / u : null;
 }
 function gradesHtml(){
-  const h = mem('/api/history'), g = mem('/api/cgpa'), p = mem('/api/predict/cgpa'), fig = (l, v, x) => `<div><span class="sub">${l}</span><b>${v?.toFixed(2) ?? '–'}</b><span class="sub">${x}</span></div>`;
-  let o = `<div class="figs">${fig('CGPA', g.actual, `${g.actual_units} units graded`)}${fig('Projected', projected(), 'with expected grades')}${p.scenarios ? fig('Likely at graduation', p.scenarios.central.final, `${p.scenarios.conservative.final.toFixed(2)} to ${p.scenarios.optimistic.final.toFixed(2)}`) : ''}</div><div class="cols"><div>`;
+  const h = mem('/api/history'), g = mem('/api/cgpa'), b = basis(), p = PRED.cgpa(mem(COURSES), b.remaining_units ?? 40, b), T = PRED.cgpaText({...p, place: b.place}, b.record), fig = (l, v, x) => `<div><span class="sub">${l}</span><b>${v?.toFixed(2) ?? '–'}</b><span class="sub">${x}</span></div>`;
+  let o = `<div class="figs">${fig('CGPA', g.actual, `${g.actual_units} units graded`)}${fig('Projected', projected(), 'with expected grades')}${T ? fig('Likely at graduation', p.scenarios.central.final, T.finalRange) : ''}</div><div class="cols"><div>`;
   o += [...h.terms].reverse().map(t => `<div class="gh"><h2>${esc(t.term)}</h2><span class="sub end num">${t.sgpa != null ? `SGPA ${t.sgpa.toFixed(2)}, CGPA ${t.cgpa.toFixed(2)}` : 'Grades not out'}</span></div><div class="grp">${t.courses.map(c => `<div class="row"><span class="x"><span class="t">${esc(c.title || c.code)}</span><span class="s">${esc(c.code)}${c.units ? `, ${c.units} units` : ''}${c.kind === 'NOGPA' ? ', not in CGPA' : ''}</span></span>
-    ${c.grade ? `<span class="v"><b>${esc(c.grade)}</b></span>` : `<select data-expect="${c.id}" aria-label="Expected grade for ${esc(c.title || c.code)}"><option value="">Expect</option>${g.grades.map(x => `<option ${x === expect(c) ? 'selected' : ''}>${x}</option>`).join('')}</select>`}</div>`).join('')}</div>`).join('');
+    ${c.grade && !c.editable ? `<span class="v"><b>${esc(c.grade)}</b></span>` : `<select data-expect="${c.id}" aria-label="Grade for ${esc(c.title || c.code)}">${PRED.gradeMenu(c, expect(c))}</select>`}</div>`).join('')}</div>`).join('');
   o += `</div><div><div class="gh"><h2>Electives</h2></div><div class="grp">${h.requirements.map(r => { const left = Math.max(0, r.need - r.done - r.in_progress); return `<div class="row"><span class="x">${esc(r.kind)}<span class="s">${r.done >= r.need ? 'Done' : [r.in_progress && `${r.in_progress} in progress`, `${left} still to plan`].filter(Boolean).join(', ')}</span></span><span class="v">${r.done} <span class="sub">of ${r.need} units</span></span></div>`; }).join('')}</div>`;
-  if (p.targets) o += `<div class="gh"><h2>What a target takes</h2></div><div class="grp">${Object.entries(p.targets).map(([t, v]) => `<div class="row"><span class="x">CGPA ${(+t).toFixed(1)}</span><span class="v">${v.possible ? `${v.sgpa_needed.toFixed(2)} <span class="sub">SGPA</span>` : 'Not reachable'}</span></div>`).join('')}</div><p class="gf">Averaged over the ${p.planned_units + p.remaining_units} units you have left.</p>`;
+  if (T) o += `<div class="gh"><h2>Where your CGPA is heading</h2></div><div class="grp">
+    ${p.planned_units ? `<div class="row"><span class="x">SGPA, grades not out yet<span class="s">${T.sgpaRange}</span></span><span class="v"><b>${T.sgpa}</b></span></div><div class="row"><span class="x">CGPA after them<span class="s">${T.nextRange}</span></span><span class="v"><b>${T.next}</b></span></div>` : ''}
+    <div class="row"><span class="x">CGPA at graduation<span class="s">${T.finalRange}</span></span><span class="v"><b>${T.final}</b></span></div></div><p class="gf">${esc([T.why, T.doubt].filter(Boolean).join(' '))}</p>
+    <div class="gh"><h2>What a target takes</h2></div><div class="grp">${T.targets.map(([t, v, c]) => `<div class="row"><span class="x">CGPA ${t}${c ? `<span class="s">${c}</span>` : ''}</span><span class="v">${v}${/^\d/.test(v) ? ' <span class="sub">SGPA</span>' : ''}</span></div>`).join('')}</div><p class="gf">${esc([`Averaged over the ${p.planned_units + p.remaining_units} units you have left.`, T.place, T.record].filter(Boolean).join(' '))}</p>`;
   return o + `</div></div>`;
 }
 async function setExpected(id, v){
   const c = mem(COURSES).find(x => x.id === +id);
-  try { await SH.api(`/api/courses/${id}`, {method: 'PATCH', json: {expected: v || null}}); } catch (e) { toast(e.message); }
+  try { await SH.api(`/api/courses/${id}`, {method: 'PATCH', json: PRED.gradePick(c, v)}); } catch (e) { toast(e.message); }
   CALC = null; await refresh();
 }
 const GP = {'A': 10, 'A-': 9, 'B': 8, 'B-': 7, 'C': 6, 'C-': 5, 'D': 4, 'E': 2};
