@@ -8,7 +8,7 @@
 <meta name="format-detection" content="telephone=no">
 <meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme:light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme:dark)">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-UBI8np56pzJ8K1CRWlFveKhub1NWJsw/FjZf00SA/Qg=' 'sha256-mDC0j+0HU8QyyBBppj0bPG1aNTUSSXAdk5IP8Wex0pU=' 'sha256-jhskqDJVWqaEHLaI/1Ayx70up25j208JNRA1z6OepK8=' 'sha256-YmoKMY+6lLHOEbUS8KDeaCkfbEbhMl7l/MJsOSjfab4='; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-UBI8np56pzJ8K1CRWlFveKhub1NWJsw/FjZf00SA/Qg=' 'sha256-mDC0j+0HU8QyyBBppj0bPG1aNTUSSXAdk5IP8Wex0pU=' 'sha256-lH3C4+UEmCgsKTR20SrSfd8xd6SQc66nFtyJ0hW2WEY=' 'sha256-YmoKMY+6lLHOEbUS8KDeaCkfbEbhMl7l/MJsOSjfab4='; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-180.png">
@@ -665,11 +665,13 @@ const keep = {get: (k, d) => { try { return JSON.parse(STORE ? (window.STUDYHUB_
   set: (k, v) => { const t = JSON.stringify(v); if (STORE) { (window.STUDYHUB_STORE ||= {})['pad.' + k] = t; STORE.postMessage({key: 'pad.' + k, value: t}); } else try { localStorage.setItem('pad.' + k, t); } catch {} }};
 const safeUrl = u => /^(https?:|mailto:|#)/i.test(String(u ?? '').trim()) ? u : '#';   // no javascript: links, wherever the data came from
 /* myIMS has no way in for links: IMS publishes no app link or URL scheme (checked 24 Dec 2026), so nothing can open one video
-   or quiz inside its app. A shortcut made on the iPad can open the app itself. Off until it's set up on the Links page. */
+   or quiz inside its app. A shortcut made on the iPad can open the app itself. So videos, which have their own address, open on
+   the website; pages that only lead to a quiz, test or class open the app, once that's set up on the Links page. */
 const IPAD = /iPad|iPhone/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent));
 const IMS_SHORTCUT = 'Open myIMS', IMS_APP = 'shortcuts://run-shortcut?name=' + encodeURIComponent(IMS_SHORTCUT), canApp = IPAD && !STORE;
 let imsApp = canApp && keep.get('ims') === 'app';
-const inApp = u => imsApp && /^https:\/\/myimsv3\.imsindia\.com(\/|$)/i.test(u || '');
+const IMS_GENERAL = /^https:\/\/myimsv3\.imsindia\.com(\/?$|\/(home|myPage|test-test|prepare-prepare\/(Modules|Remedials))(\/|$))/i;
+const inApp = u => imsApp && IMS_GENERAL.test(u || '');
 const web = u => `href="${esc(safeUrl(u))}" target="_blank" rel="noopener"`;
 const to = u => inApp(u) ? `href="${IMS_APP}"` : web(u);
 const ext = (url, inner, cls = '') => `<a class="${cls}" ${to(url)}>${inner}</a>`;
@@ -825,7 +827,7 @@ function taskSub(p){
 }
 function taskRow(p){
   const a = p.actions[0], t = esc(p.title), open = openRow === p.id;
-  const extra = (a && inApp(a.url) ? `<a class="btn" ${web(a.url)}>${a.exact ? 'Open it on the website' : 'Open the website'}</a>` : '') + p.actions.slice(1).map(b => actLink(b, 'btn', esc(b.label))).join('') + (canLink(p) ? `<button class="btn" data-do="link">${a?.saved ? 'Change the link' : 'Add the link'}</button>` : '');
+  const extra = (a && inApp(a.url) ? `<a class="btn" ${web(a.url)}>Open the website</a>` : '') + p.actions.slice(1).map(b => actLink(b, 'btn', esc(b.label))).join('') + (canLink(p) ? `<button class="btn" data-do="link">${a?.saved ? 'Change the link' : 'Add the link'}</button>` : '');
   return `<li class="row task ${p.done ? 'done' : ''}" data-id="${p.id}" data-row tabindex="-1" aria-label="${t}, ${esc(taskSub(p))}${p.done ? ', done' : ''}">
     <span class="under" aria-hidden="true"><b>${p.done ? 'Not done' : 'Done'}</b><b>More</b></span>
     <div class="face"><div class="tl">
@@ -833,7 +835,7 @@ function taskRow(p){
       <button class="x" data-do="expand" aria-expanded="${open}"><span class="t">${t}</span><span class="s">${esc(taskSub(p))}</span></button>
       ${a ? actLink(a, 'go', `<span>${esc(a.label)}</span>`) : ''}
       <button class="more" data-do="more" aria-label="More for ${t}" aria-haspopup="menu">${ic('more')}</button></div>
-      ${open ? `<div class="xtra"><p>${esc(a ? inApp(a.url) ? `Opens the myIMS app. ${a.note || (a.find ? `Go to ${a.find}.` : 'Find it there by its name.')}` : a.note || (a.where && a.where !== 'StudyHub' ? `Opens ${a.where}.` : '') : "There's no page for this one yet.")}</p>${extra ? `<div class="btns">${extra}</div>` : ''}</div>` : ''}
+      ${open ? `<div class="xtra"><p>${esc(a ? inApp(a.url) ? `Opens the myIMS app. ${a.note || `Look in ${(a.where || '').replace(/^myIMS,?\s*/, '') || 'myIMS'}.`}` : a.note || (a.where && a.where !== 'StudyHub' ? `Opens ${a.where}.` : '') : "There's no page for this one yet.")}</p>${extra ? `<div class="btns">${extra}</div>` : ''}</div>` : ''}
     </div></li>`;
 }
 const taskList = ps => `<ul class="grp">${ps.map(taskRow).join('')}</ul>`;
@@ -848,7 +850,7 @@ function undoTick(){ const u = undo.pop(); if (u) tick(u[0], u[1], true); else t
 function taskMenu(id, x, y, from){
   const p = task(id); if (!p) return;
   const a = p.actions[0];
-  openMenu([(a?.note || (a && inApp(a.url) && a.find)) && {note: a.note || `In myIMS, go to ${a.find}.`}, ...p.actions.filter(b => b.url || b.hw).flatMap(b => [{label: inApp(b.url) ? `${b.label} (myIMS app)` : b.label, href: hrefOf(b), out: !b.hw}, inApp(b.url) && {label: `${b.label} (website)`, href: b.url, out: true, web: true}]),
+  openMenu([a?.note && {note: a.note}, ...p.actions.filter(b => b.url || b.hw).flatMap(b => [{label: inApp(b.url) ? `${b.label} (myIMS app)` : b.label, href: hrefOf(b), out: !b.hw}, inApp(b.url) && {label: `${b.label} (website)`, href: b.url, out: true, web: true}]),
     canLink(p) && {label: a?.saved ? 'Change the link' : 'Add the link', run: () => linkSheet(id)},
     {label: 'Copy the title', run: () => navigator.clipboard?.writeText(p.title).then(() => toast('Title copied'), () => toast("Couldn't copy"))},
     {label: p.done ? 'Mark as not done' : 'Mark as done', run: () => tick(id, !p.done)}], x, y, from);
@@ -1229,17 +1231,17 @@ function linkGroups(){
 const linkGrp = ([h, ls]) => `<div class="gh"><h2>${h}</h2></div><div class="grp">${ls.map(([n, u, d]) => ext(u, `<span class="x">${esc(n)}</span><span class="v sub">${esc(d)}</span>`, 'row')).join('')}</div>`;
 function imsSet(){
   if (!canApp) return '';
-  return `<div class="gh"><h2>Open myIMS links in</h2></div>${seg('ims', imsApp ? 'app' : 'web', [['web', 'Website'], ['app', 'myIMS app']], 'Open myIMS links in')}
-    <p class="gf">${imsApp ? `The app opens on its own screen, then you find the video or quiz there. To go straight to one, tap More on the task and choose the website. <button class="lnk" data-do="imssetup">Set up again</button>` : 'The website goes straight to each video. The app can only be opened, because IMS has no links into it.'}</p>`;
+  return `<div class="gh"><h2>Open myIMS quizzes and classes in</h2></div>${seg('ims', imsApp ? 'app' : 'web', [['web', 'Website'], ['app', 'myIMS app']], 'Open myIMS quizzes and classes in')}
+    <p class="gf">${imsApp ? `The app opens on its own screen, then you find the quiz or class there. Videos open on the website, straight to the right one. <button class="lnk" data-do="imssetup">Set up again</button>` : 'Videos always open on the website, straight to the right one. The app can only be opened, because IMS has no links into it.'}</p>`;
 }
 function imsSheet(){
-  openSheet({title: 'Open links in the myIMS app', save: 'Use the app', html: `<p class="gf" style="padding:0 4px">IMS has no links into its app, so an Apple shortcut has to open it. You make it once.</p>
+  openSheet({title: 'Quizzes and classes in the app', save: 'Use the app', html: `<p class="gf" style="padding:0 4px">IMS has no links into its app, so an Apple shortcut has to open it. You make it once.</p>
     <ol class="steps"><li><a class="lnk" href="shortcuts://create-shortcut">Make a new shortcut</a>. This opens the Shortcuts app.</li>
       <li>Add the action <b>Open App</b>, tap <b>App</b> and choose myIMS.</li>
       <li>Name the shortcut exactly <b>${IMS_SHORTCUT}</b> and save it.</li>
       <li>Come back here and <a class="lnk" href="${IMS_APP}">try it</a>. If myIMS opens, tap Use the app.</li></ol>
     <p class="gf" style="padding:0 4px">If it says it can't find the shortcut, check the name. No myIMS on this iPad? <a class="lnk" href="https://apps.apple.com/in/app/myims-3-0-2024-version/id1660922261" target="_blank" rel="noopener">Get it from the App Store</a>.</p>`,
-    async submit(){ imsApp = true; keep.set('ims', 'app'); stale = true; toast('myIMS links now open the app'); }});
+    async submit(){ imsApp = true; keep.set('ims', 'app'); stale = true; toast('Quizzes and classes now open the app'); }});
 }
 function linksHtml(){ const g = linkGroups(); return `<div class="cols even"><div>${linkGrp(g[0])}${imsSet()}${linkGrp(g[2])}</div><div>${linkGrp(g[1])}</div></div>`; }
 function batchHtml(args){
