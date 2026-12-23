@@ -46,8 +46,9 @@ ul{list-style:none}
 svg{display:block;width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 
 /* frame */
-#app{position:fixed;inset:0;display:grid;grid-template-columns:284px minmax(0,1fr)}
-#side{background:var(--side);padding:calc(var(--st) + 10px) 12px calc(var(--sb) + 10px) max(12px,env(safe-area-inset-left));overflow-y:auto;display:flex;flex-direction:column;border-right:.5px solid var(--sep);overscroll-behavior:contain;z-index:30}
+/* the row must be capped at the screen: without it the row grows to fit the page and nothing inside can scroll */
+#app{position:fixed;inset:0;display:grid;grid-template-columns:284px minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+#side{min-height:0;background:var(--side);padding:calc(var(--st) + 10px) 12px calc(var(--sb) + 10px) max(12px,env(safe-area-inset-left));overflow-y:auto;display:flex;flex-direction:column;border-right:.5px solid var(--sep);overscroll-behavior:contain;z-index:30}
 #side .name{font:700 28px/1.1 var(--disp);letter-spacing:-.02em;padding:8px 10px 12px}
 #side .hd{font-size:15px;font-weight:600;color:var(--ink-2);padding:16px 10px 4px}
 #side a.nav{display:flex;align-items:center;gap:12px;min-height:44px;padding:0 10px;border-radius:10px;color:var(--ink)}
@@ -59,7 +60,7 @@ svg{display:block;width:24px;height:24px;fill:none;stroke:currentColor;stroke-wi
 #side .foot button{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:4px 10px;font-size:15px;color:var(--ink-2);text-align:left}
 .dot{width:8px;height:8px;border-radius:50%;background:#34C759;flex:none}.dot.off{background:#8E8E93}.dot.wait{background:#FF9F0A}.dot.bad{background:#FF3B30}
 @media (prefers-color-scheme:dark){#side a.nav svg{color:#A3B7F7}#side a.nav.b svg{color:#7CC9DB}#side a.nav[aria-current]{background:#34498F}#side a.nav.b[aria-current]{background:#226678}}
-main{display:flex;flex-direction:column;min-width:0;height:100%;position:relative}
+main{display:flex;flex-direction:column;min-width:0;min-height:0;height:100%;position:relative}
 #bar{flex:none;height:calc(var(--bar) + var(--st));padding:var(--st) max(12px,env(safe-area-inset-right)) 0 12px;display:flex;align-items:center;gap:6px;border-bottom:.5px solid transparent;z-index:5}
 #bar.on{border-color:var(--sep)}
 #bartitle{flex:1;text-align:center;font-weight:600;opacity:0;transition:opacity .15s;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -69,7 +70,7 @@ main{display:flex;flex-direction:column;min-width:0;height:100%;position:relativ
 #scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior-y:none;-webkit-overflow-scrolling:touch;padding:0 var(--gut) calc(40px + var(--sb))}
 #title{font:700 34px/1.15 var(--disp);letter-spacing:-.022em;padding:4px 0 14px}
 #view{max-width:1100px}
-#tabs,#edge,#scrim{display:none}
+#tabs,#scrim{display:none}
 #pull{height:0;overflow:hidden;display:grid;place-items:center}
 #pull i{width:22px;height:22px;border-radius:50%;border:2.5px solid var(--fill-2);border-top-color:var(--tint)}
 #pull.go i{animation:spin .8s linear infinite}
@@ -80,7 +81,6 @@ body.noside #app{grid-template-columns:0 minmax(0,1fr)}body.noside #side{visibil
   #side,body.noside #side{position:fixed;inset:0 auto 0 0;width:320px;visibility:hidden;transform:translateX(-100%);transition:transform .32s cubic-bezier(.32,.72,0,1),visibility 0s .32s}
   body.side #side{visibility:visible;transform:none;transition:transform .32s cubic-bezier(.32,.72,0,1);box-shadow:0 0 40px rgba(0,0,0,.25)}
   body.side #scrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.28);z-index:29}
-  #edge{display:block;position:fixed;inset:0 auto 0 0;width:18px;z-index:20;touch-action:none}
 }
 @media (max-width:600px){
   :root{--gut:16px}
@@ -120,7 +120,7 @@ a.row:active,button.row:active{background:var(--fill)}
 .cols{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:0 28px;align-items:start}.cols.even{grid-template-columns:repeat(2,minmax(0,1fr))}
 @media (max-width:900px){.cols,.cols.even{grid-template-columns:minmax(0,1fr)}.pad{margin-bottom:18px}}
 .md{display:grid;grid-template-columns:236px minmax(0,1fr);gap:0 26px;align-items:start}
-.md>.list{position:sticky;top:0;max-height:calc(100dvh - var(--bar) - var(--st) - 12px);overflow-y:auto;overscroll-behavior:contain;padding-bottom:calc(20px + var(--sb));scrollbar-width:none}
+.md>.list{position:sticky;top:0;max-height:calc(100dvh - var(--bar) - var(--st) - 12px);overflow-y:auto;padding-bottom:calc(20px + var(--sb));scrollbar-width:none}
 .md>.list::-webkit-scrollbar{display:none}
 .pick{display:block;padding:9px 12px;min-height:56px;border-radius:10px;color:var(--ink)}
 .pick .a{display:flex;justify-content:space-between;gap:8px;font-weight:600}.pick .a .sub{font-weight:400}
@@ -287,7 +287,6 @@ dialog form{display:contents}.dh i{width:76px}
   </main>
   <nav id="tabs" aria-label="Tabs"></nav>
 </div>
-<div id="edge" aria-hidden="true"></div>
 <div id="toast" role="status" hidden></div>
 <div id="menu" role="menu" hidden></div>
 <dialog id="sheet"></dialog>
@@ -1351,8 +1350,9 @@ $('#scroll').addEventListener('touchstart', e => { pull = $('#scroll').scrollTop
 $('#scroll').addEventListener('touchmove', e => { if (!pull || sw?.on) return; pull.d = $('#scroll').scrollTop > 0 ? 0 : Math.max(0, (e.touches[0].clientY - pull.y) * .45); $('#pull').style.height = Math.min(pull.d, 74) + 'px'; $('#pull i').style.transform = `rotate(${pull.d * 5}deg)`; }, {passive: true});
 $('#scroll').addEventListener('touchend', async () => { if (!pull) return; const d = pull.d; pull = null; if (d < 60) { $('#pull').style.height = 0; return; } $('#pull').style.height = '50px'; $('#pull').classList.add('go'); await syncNow(); $('#pull').classList.remove('go'); $('#pull').style.height = 0; });
 let ex = null, sx = null;
-$('#edge').addEventListener('touchstart', e => { e.preventDefault(); ex = e.touches[0].clientX; }, {passive: false});
-$('#edge').addEventListener('touchmove', e => { if (ex != null && e.touches[0].clientX - ex > 36) { document.body.classList.add('side'); ex = null; } }, {passive: true});
+// swipe in from the left edge opens the sidebar; listening on the page (no overlay), so scrolling there still works
+document.addEventListener('touchstart', e => { const t = e.touches[0]; ex = innerWidth < 1000 && innerWidth > 600 && e.touches.length === 1 && t.clientX < 24 ? [t.clientX, t.clientY] : null; }, {passive: true});
+document.addEventListener('touchmove', e => { const t = e.touches[0]; if (ex && t.clientX - ex[0] > 36 && Math.abs(t.clientY - ex[1]) < 30) { document.body.classList.add('side'); ex = null; } }, {passive: true});
 $('#side').addEventListener('touchstart', e => { sx = [e.touches[0].clientX, e.touches[0].clientY]; }, {passive: true});
 $('#side').addEventListener('touchmove', e => { if (sx && sx[0] - e.touches[0].clientX > 50 && Math.abs(sx[1] - e.touches[0].clientY) < 40) { document.body.classList.remove('side'); sx = null; } }, {passive: true});
 
