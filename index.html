@@ -8,7 +8,7 @@
 <meta name="format-detection" content="telephone=no">
 <meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme:light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme:dark)">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-UBI8np56pzJ8K1CRWlFveKhub1NWJsw/FjZf00SA/Qg=' 'sha256-mDC0j+0HU8QyyBBppj0bPG1aNTUSSXAdk5IP8Wex0pU=' 'sha256-fxSFyTJ1caj4/p1GyirkZoCeukiLu5rfgl+S7GG4QtY=' 'sha256-YmoKMY+6lLHOEbUS8KDeaCkfbEbhMl7l/MJsOSjfab4='; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-180.png">
@@ -390,28 +390,33 @@ const SH = (() => {
   /* --- storage: a file kept by the iPad app, a database in the Home Screen version, or the browser's storage in the preview --- */
   const native = window.webkit?.messageHandlers?.store, web = !!window.STUDYHUB_WEB, held = window.STUDYHUB_STORE || {};
   const req = r => new Promise((yes, no) => { r.onsuccess = () => yes(r.result); r.onerror = () => no(r.error); });
-  const base = web && (() => { const r = indexedDB.open('studyhub', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); return req(r); })();
+  const openDb = () => { const r = indexedDB.open('studyhub', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); return req(r); };
+  let base = web && openDb();
+  const write = async (k, s) => new Promise(async (yes, no) => { try { const t = (await base).transaction('kv', 'readwrite'); t.objectStore('kv').put(s, k); t.oncomplete = yes; t.onerror = t.onabort = () => no(t.error); } catch (e) { no(e); } });
   let saving = Promise.resolve();
   const get = (k, d) => { try { const v = native || web ? held[k] : localStorage.getItem('ipad.' + k); return v ? JSON.parse(v) : d; } catch { return d; } };
   const put = (k, v) => {
     const s = JSON.stringify(v);
     if (native) { held[k] = s; native.postMessage({key: k, value: s}); }
-    else if (web) { held[k] = s; saving = saving.then(async () => req((await base).transaction('kv', 'readwrite').objectStore('kv').put(s, k))).catch(() => set({error: "This iPad couldn't save. Free up some storage, then try again."})); }
+    else if (web) { held[k] = s; saving = saving.then(() => write(k, s).catch(() => { base = openDb(); return write(k, s); })   // iOS can drop the connection in the background
+      .then(() => set({saveError: null}), () => set({saveError: "This iPad couldn't save. Free up some storage, then try again."}))); }
     else try { localStorage.setItem('ipad.' + k, s); } catch {}
   };
 
   let opt = {onState() {}, onChange() {}}, snap = null, box = [], link = null, sent = '', tell, given;
-  const state = {savedAt: null, lastSync: null, syncing: false, pending: 0, failed: [], error: null, online: true};
+  const state = {savedAt: null, lastSync: null, syncing: false, pending: 0, failed: [], error: null, saveError: null, online: true};
   const empty = new Promise(r => tell = r), file = new Promise(r => given = r);   // Home Screen version: no data yet, and the file that brings it
   const set = p => { const a = JSON.stringify(state); Object.assign(state, p); if (a !== JSON.stringify(state)) opt.onState(state); };
 
+  const newer = (a, b) => (Date.parse(a) || 0) > (Date.parse(b) || 0);
   const ready = (async () => {
     if (web) { const kv = (await base).transaction('kv').objectStore('kv'), [k, v] = await Promise.all([req(kv.getAllKeys()), req(kv.getAll())]); k.forEach((x, i) => held[x] = v[i]); }
     box = get('box', []); link = get('link', null); snap = get('snap', null);
     set({lastSync: get('lastSync', null), pending: box.length, failed: get('failed', [])});
     tell(web && !snap);
     const seed = web ? snap ? {snapshot: snap} : await file : window.STUDYHUB_SEED || await fetch('/api/pocket/seed').then(r => r.json());
-    if (!snap || seed.snapshot.made > snap.made) { snap = seed.snapshot; put('snap', snap); settle(); }
+    if (!snap || newer(seed.snapshot.made, snap.made)) { snap = seed.snapshot; put('snap', snap); }
+    settle();   // every start: the app may have been closed between saving the copy and the list of changes
     if (seed.link) { link = seed.link; put('link', link); }
     set({savedAt: snap.made});
   })();
@@ -426,6 +431,8 @@ const SH = (() => {
     if (d.plan_start?.date) {
       const last = Math.max(...d.plan.map(p => +(p.week_label.match(/(\d+)\s*$/) || [0, p.week])[1]));
       d.week = Math.max(1, Math.min(last, Math.floor(days(d.plan_start.date, today) / 7) + 1));
+      // a row can stand for several weeks ("Week 21 - 24"): count it as the week we're in
+      if (!d.plan.some(p => p.week === d.week)) for (const p of d.plan) { const m = p.week_label.match(/(\d+)\s*-\s*(\d+)/); if (m && +m[1] <= d.week && d.week <= +m[2]) p.week = d.week; }
     }
     const seen = new Set(), cls = all.filter(e => e.kind === 'class' && !seen.has(e.date + e.what) && seen.add(e.date + e.what)).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
     const at = `${today} ${clock()}`, n = cls.find(e => `${e.date} ${e.end || e.time || '23:59'}` >= at);
@@ -448,6 +455,7 @@ const SH = (() => {
         else {
           const first = p.actions[0]; p.actions = p.actions.filter(a => !a.saved);
           if (j.url) p.actions.unshift({...first, url: j.url, where: host(j.url), exact: true, note: null, saved: true});
+          else if (!p.actions.length && first) p.actions = [{...first, url: 'https://myimsv3.imsindia.com/home', where: 'myIMS', exact: false, saved: false, note: 'Its usual link comes back after the next sync with your laptop.'}];
         }
       } else if ((m = u.match(/\/og\/(\d+)(\/\w+)?$/))) {
         const q = d.og.find(x => x.num === +m[1]); if (!q) return;
@@ -461,7 +469,7 @@ const SH = (() => {
     } else if (url === '/api/gmat') {
       if (/\/gmat\/errors$/.test(u)) d.errors?.unshift({id: o.id, reattempt: null, ...j, correct: j.correct ? 1 : 0, date: j.date || iso(new Date(o.at))});
       else if (/\/gmat\/mocks$/.test(u)) d.mocks?.unshift({id: o.id, ...j});
-      else if ((m = u.match(/\/errors\/([\w-]+)\/reattempt$/))) { const e = d.errors?.find(x => String(x.id) === m[1]); if (e) e.reattempt = j.result; }
+      else if ((m = u.match(/\/errors\/([\w-]+)\/reattempt$/))) { const e = d.errors?.find(x => String(x.id) === m[1]); if (e) e.reattempt = j.result; if (d.summary?.due) d.summary.due = d.summary.due.filter(x => String(x.id) !== m[1]); }
       else if ((m = u.match(/\/og\/(\d+)$/)) && j.answer) {
         const q = snap.data['/api/gmat/sheet'].og.find(x => x.num === +m[1]);
         if (q && q.answer !== j.answer) d.errors?.unshift({id: o.id, date: iso(new Date(o.at)), source: 'OG 2026-27', qid: m[1], topic: `${q.qtype} ${q.category || ''}`.trim(),
@@ -471,7 +479,8 @@ const SH = (() => {
       if ((m = u.match(/\/courses\/(\d+)$/))) { const c = d.find(x => x.id === +m[1]); if (c) Object.assign(c, j); }
       else if ((m = u.match(/\/components\/(\d+)\/(avg|log)$/))) for (const c of d) {
         const x = c.components.find(x => x.id === +m[1]); if (!x) continue;
-        for (const k in j) if (j[k] != null || k === 'class_avg') x[k] = j[k];
+        for (const k in j) if (k !== 'clear' && (j[k] != null || k === 'class_avg')) x[k] = j[k];
+        for (const k of (j.clear || '').split(',').filter(Boolean)) x[k] = null;
         const s = c.components.filter(x => x.marks != null && x.weightage), r2 = n => Math.round(n * 100) / 100;
         c.earned = r2(s.reduce((a, x) => a + x.marks / (x.max_marks || x.weightage) * x.weightage, 0)); c.evaluated = r2(s.reduce((a, x) => a + x.weightage, 0));
       }
@@ -503,6 +512,9 @@ const SH = (() => {
     for (const o of box) change(path, d, o);
     if (path === '/api/gmat/sheet') now(d);
     if (path === '/api/today') {
+      for (const o of box) { const m = o.url.match(/\/components\/(\d+)\/log$/); if (!m) continue;
+        for (const x of [...d.upcoming, ...d.pending_log]) if (x.id === +m[1]) { if (o.json.marks != null) x.marks = o.json.marks; if ((o.json.clear || '').includes('marks')) x.marks = null; } }
+      d.pending_log = d.pending_log.filter(x => x.marks == null);
       const t = d.today = iso(), late = d.upcoming.filter(x => x.date && x.date < t && x.marks == null);
       d.upcoming = d.upcoming.filter(x => !x.date || x.date >= t); d.pending_log = [...late, ...d.pending_log];
     }
@@ -514,6 +526,7 @@ const SH = (() => {
     /^\/api\/gmat\/errors(\/\d+\/reattempt)?$/, /^\/api\/courses\/\d+$/, /^\/api\/components\/\d+\/(avg|log)$/];
   function key(url, j){   // what a change is about: a later one replaces an earlier one. New entries have none.
     if (/\/(mocks|errors|reattempt)$/.test(url)) return null;
+    if (/\/log$/.test(url)) return url;
     if (/\/mocks\/sheet$/.test(url)) return `${url}:${encodeURIComponent(j.sheet_name)}`;
     if (/\/og\/\d+(\/meta)?$/.test(url)) return `${url.replace(/\/meta$/, '')}:${j.clear ? 'answer' : Object.keys(j).filter(k => k !== 'seconds').sort()}`;
     return `${url}:${Object.keys(j).sort()}`;
@@ -565,10 +578,20 @@ const SH = (() => {
       set({syncing: true});
       let changed = false;
       try {
-        const mine = JSON.stringify(box);
-        if (mine !== sent && (box.length || get('upHad', 0))) { await call({write: 'up', v: String(Date.now()), data: mine}); sent = mine; put('upHad', box.length); }
+        const ascii = o => JSON.stringify(o).replace(/[\u0080-\uffff]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+        const batch = []; let size = 2;
+        for (const o of box) { const s = ascii(o); if (batch.length && size + s.length + 1 > 200000) break; batch.push(s); size += s.length + 1; }   // oldest first; the rest go next time
+        const mine = `[${batch.join(',')}]`;
+        let failedUp = null;
+        if (mine !== sent && (box.length || get('upHad', 0))) { try { await call({write: 'up', v: String(Date.now()), data: mine}); sent = mine; put('upHad', box.length); } catch (e) { failedUp = e; } }
         const r = await call({read: 'down', since: snap.v || ''});
-        if (r.data) { snap = await open(r.data); snap.v = r.v; put('snap', snap); settle(); changed = true; }
+        if (r.data) {
+          const next = await open(r.data);
+          if (newer(snap.made, next.made)) snap.v = r.v;   // an old parcel (e.g. from before the data file): keep what's here
+          else { snap = next; snap.v = r.v; changed = true; }
+          put('snap', snap); settle();
+        }
+        if (failedUp) throw failedUp;
         const t = new Date().toISOString(); put('lastSync', t); set({lastSync: t, savedAt: snap.made, error: null, online: true});
       } catch (e) { set({error: navigator.onLine === false || e instanceof TypeError ? 'No internet. Changes are kept and sent later.' : e.message === 'OFF' ? "Sync isn't switched on in your Google script yet. Your changes are kept." : `Sync didn't work: ${e.message}`, online: false}); }
       finally { running = null; set({syncing: false}); }
@@ -581,13 +604,18 @@ const SH = (() => {
     ready.then(() => { opt.onState(state); sync(); }, e => set({error: e.message}));
     let day = iso();
     setInterval(() => { if (document.hidden) return; if (day !== iso()) { day = iso(); opt.onChange(); } sync(); }, 60000);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) { sync(); if (day !== iso()) { day = iso(); opt.onChange(); } } });
+    // back to the app: the time has moved on (class on now, next class), so redraw as well as sync
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { day = iso(); opt.onChange(); sync(); } });
     window.addEventListener('online', () => sync());
   }
-  async function load(d){   // the data file, once
+  async function load(d){   // the data file: the first time, or a newer one later (changes waiting here are kept)
     if (d?.app !== 'studyhub' || !d.snapshot?.data?.['/api/gmat/sheet'] || (d.link && !/^https:\/\/script\.google\.com\//.test(d.link.url))) throw new Error('not the file');
-    given(d); await ready; await saving;
-    if (state.error) throw Object.assign(new Error(state.error), {needs: true});
+    if (snap) {
+      if (newer(d.snapshot.made, snap.made)) { snap = d.snapshot; put('snap', snap); settle(); set({savedAt: snap.made}); }
+      if (d.link) { link = d.link; sent = ''; put('link', link); }
+      await saving; opt.onChange(); sync();
+    } else { given(d); await ready; await saving; }
+    if (state.saveError) throw Object.assign(new Error(state.saveError), {needs: true});
   }
   return {init, api, sync, state, empty, load, saved: () => saving, dropFailed(){ put('failed', []); set({failed: []}); }};
 })();
@@ -634,15 +662,16 @@ const nice = s => (s || '').replace(/\s*-\s*(\d)/g, ' $1').replace(/\s+/g, ' ').
 const STORE = window.webkit?.messageHandlers?.store;   // the app's own file, where the web page's storage might not last
 const keep = {get: (k, d) => { try { return JSON.parse(STORE ? (window.STUDYHUB_STORE || {})['pad.' + k] : localStorage.getItem('pad.' + k)) ?? d; } catch { return d; } },
   set: (k, v) => { const t = JSON.stringify(v); if (STORE) { (window.STUDYHUB_STORE ||= {})['pad.' + k] = t; STORE.postMessage({key: 'pad.' + k, value: t}); } else try { localStorage.setItem('pad.' + k, t); } catch {} }};
-const ext = (url, inner, cls = '') => `<a class="${cls}" href="${esc(url)}" target="_blank" rel="noopener">${inner}</a>`;
+const safeUrl = u => /^(https?:|mailto:|#)/i.test(String(u ?? '').trim()) ? u : '#';   // no javascript: links, wherever the data came from
+const ext = (url, inner, cls = '') => `<a class="${cls}" href="${esc(safeUrl(url))}" target="_blank" rel="noopener">${inner}</a>`;
 const NATIVE = () => !!STORE;   // the shell shows its own hold-Command list
 
 /* ---------- data: what each page last read ---------- */
 const MEM = {};
 const mem = u => MEM[u]?.d;
 async function load(u){
-  const d = await SH.api(u), t = JSON.stringify(d), changed = MEM[u]?.t !== t;
-  if (changed) MEM[u] = {t, d: JSON.parse(t)};
+  const d = await SH.api(u), t = JSON.stringify(d), changed = !MEM[u] || JSON.stringify(MEM[u].d) !== t;   // compared with what's on screen now
+  if (changed) MEM[u] = {d: JSON.parse(t)};
   return changed;
 }
 const SHEET = '/api/gmat/sheet', COURSES = '/api/courses', LOG = '/api/gmat';
@@ -672,7 +701,10 @@ function parse(){
   return {key: parts[0] === 'gmat' ? 'gmat/plan' : parts[0] === 'bits' ? 'bits/courses' : 'today', args: []};
 }
 async function route(){
+  saveNote();
   const next = parse(), same = next.key === cur.key, my = ++token;
+  if (next.key !== 'gmat/questions') pauseQ();
+  if (next.key !== 'gmat/plan') planAfter.at = null;
   cur = next;
   const p = PAGES[cur.key];
   document.body.dataset.area = p.area;
@@ -730,10 +762,12 @@ function drawNav(){
   $('#tabs').innerHTML = four.map(k => `<a href="#/${k}" ${k === cur.key ? 'aria-current="page"' : ''}>${ic(PAGES[k].icon)}${PAGES[k].name}</a>`).join('') + `<button data-do="side" ${four.includes(cur.key) ? '' : 'aria-current="page"'}>${ic('side')}More</button>`;
   drawStatus();
 }
-const stamp = t => { const d = new Date(t); return isNaN(d) ? '' : `${d.toLocaleDateString('en-GB', {weekday: 'short'})} ${t12(d.toTimeString().slice(0, 5))}`; };
+const stamp = t => { const d = new Date(t); return isNaN(d) ? '' : `${d.toLocaleDateString('en-GB', d.toDateString() === new Date().toDateString() ? {weekday: 'short'} : {day: 'numeric', month: 'short'})} ${t12(d.toTimeString().slice(0, 5))}`; };
 function statusText(){
   const s = SH.state;
+  if (s.saveError) return ['bad', "Couldn't save"];
   if (s.failed?.length) return ['bad', `${plural(s.failed.length, 'change')} not accepted`];
+  if (s.error && !s.syncing) return ['off', s.pending ? `${plural(s.pending, 'change')} to send` : 'Not synced'];
   if (s.syncing) return ['wait', 'Syncing'];
   if (s.pending) return ['wait', `${plural(s.pending, 'change')} to send`];
   return ['', s.lastSync && Date.now() - new Date(s.lastSync) < 36e5 ? 'Up to date' : s.savedAt ? `Laptop data from ${stamp(s.savedAt)}` : 'Saved on this iPad'];
@@ -741,16 +775,16 @@ function statusText(){
 function drawStatus(){
   const [c, t] = statusText(), h = `<span class="dot ${c}"></span><span>${esc(t)}</span>`;
   const f = $('#side .foot button'); if (f) f.innerHTML = h;
-  const b = $('#status'); b.hidden = !SH.state.failed?.length && !SH.state.pending; b.innerHTML = h;
+  const b = $('#status'); b.hidden = !SH.state.saveError && !SH.state.failed?.length && !SH.state.pending; b.innerHTML = h;
   if ($('#sheet').open && sheetOpt?.sync) $('#sheet .db').innerHTML = syncHtml();
 }
 function syncHtml(){
   const s = SH.state, row = (l, v) => `<div class="row"><span class="x">${l}</span><span class="v sub">${esc(v)}</span></div>`;
   return `<div class="grp">${row('Last sync', s.lastSync ? stamp(s.lastSync) : 'Not yet')}${row('Laptop data from', s.savedAt ? stamp(s.savedAt) : 'None yet')}${row('Changes to send', s.pending || 'None')}</div>
     <p class="gf">Everything you do is saved on this iPad straight away. Syncing sends it to your laptop and brings back what changed there.</p>
-    ${s.error ? `<p class="err">${esc(s.error)}</p>` : ''}
+    ${s.saveError ? `<p class="err">${esc(s.saveError)}</p>` : ''}${s.error ? `<p class="err">${esc(s.error)}</p>` : ''}
     ${s.failed?.length ? `<div class="gh sm"><h2>Not accepted by the laptop</h2></div><div class="grp">${s.failed.map(f => `<div class="row"><span class="x"><span class="t">${esc(opName(f))}</span><span class="s">${esc(f.why || f.error || '')}</span></span></div>`).join('')}</div>${SH.dropFailed ? '<div class="btns"><button type="button" class="btn" data-do="dropfailed">Dismiss</button></div>' : ''}` : ''}
-    <div class="btns"><button type="button" class="btn full" data-do="sync" ${s.syncing ? 'disabled' : ''}>${s.syncing ? 'Syncing' : 'Sync now'}</button></div><p class="err" role="alert" hidden></p>`;
+    <div class="btns"><button type="button" class="btn full" data-do="sync" ${s.syncing ? 'disabled' : ''}>${s.syncing ? 'Syncing' : 'Sync now'}</button>${window.STUDYHUB_WEB ? '<button type="button" class="btn" data-do="pickdata">Choose a newer data file</button>' : ''}</div><p class="err" role="alert" hidden></p>`;
 }
 const statusSheet = () => openSheet({title: 'Sync', close: 'Done', sync: true, html: syncHtml()});
 let syncing = null;
@@ -899,6 +933,13 @@ const og = n => mem(SHEET)?.og.find(q => q.num === +n);
 const right = q => q.mine === q.answer, tried = q => ['re1', 're2', 're3'].filter(k => q[k] != null);
 const blind = q => q.mine && !right(q) && !tried(q).length && !keep.get('seen', []).includes(q.num);   // wrong, and the answer isn't shown yet
 const secs = () => P.t0 == null ? P.held : P.held + (Date.now() - P.t0) / 1000;
+const pauseQ = () => { if (P.t0 != null) { P.held = secs(); P.t0 = null; } };
+// put away: stop the clock and keep the note; back again: carry on if it was running
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { saveNote(); if (P.t0 != null) { P.resume = true; pauseQ(); } }
+  else if (P.resume) { P.resume = false; if (cur.key === 'gmat/questions' && og(P.num) && !og(P.num).mine) P.t0 = Date.now(); }
+});
+window.addEventListener('pagehide', () => saveNote());
 function qOpen(n){ if (P.num === n && (P.t0 != null || P.held)) return; Object.assign(P, {num: n, t0: null, held: 0, try: null, start: true}); keep.set('q', n); }
 function qSet(){
   if (P.set) return P.set.nums;
@@ -924,9 +965,9 @@ function padHtml(nums){
   const q = og(P.num), i = nums.indexOf(q.num), hide = blind(q), re = tried(q), shown = q.mine && !hide;
   const cls = x => !q.mine ? '' : hide ? (x === q.mine ? 'no' : '') : x === q.answer ? 'ok' : x === q.mine || x === P.try ? 'no' : '';
   let res = '';
-  if (q.mine && right(q)) res = `<p class="res ok"><b>Right, ${q.answer}.</b>${q.seconds ? ` ${mmss(q.seconds)}${q.seconds > PACE[q.qtype] * 1.5 ? `, slow. Aim for about ${mmss(PACE[q.qtype])}.` : '.'}` : ''}</p>`;
-  else if (hide) res = `<p class="res no"><b>Not ${q.mine}.</b> Work it again before you read any explanation, then pick your new answer.</p>`;
-  else if (q.mine) res = `<p class="res no"><b>The answer is ${q.answer}.</b> You first chose ${q.mine}${q.seconds ? ` in ${mmss(q.seconds)}` : ''}.${re.length ? ` Reattempts: ${re.map(k => q[k] ? 'right' : 'wrong').join(', ')}.` : ''}</p>`;
+  if (q.mine && right(q)) res = `<p class="res ok"><b>Right, ${esc(q.answer)}.</b>${q.seconds ? ` ${mmss(q.seconds)}${q.seconds > PACE[q.qtype] * 1.5 ? `, slow. Aim for about ${mmss(PACE[q.qtype])}.` : '.'}` : ''}</p>`;
+  else if (hide) res = `<p class="res no"><b>Not ${esc(q.mine)}.</b> Work it again before you read any explanation, then pick your new answer.</p>`;
+  else if (q.mine) res = `<p class="res no"><b>The answer is ${esc(q.answer)}.</b> You first chose ${esc(q.mine)}${q.seconds ? ` in ${mmss(q.seconds)}` : ''}.${re.length ? ` Reattempts: ${re.map(k => q[k] ? 'right' : 'wrong').join(', ')}.` : ''}</p>`;
   const b = (d, on, l, icn) => `<button class="ib" data-do="${d}" aria-label="${l}" ${on ? '' : 'disabled'}>${ic(icn)}</button>`;
   return `<section class="pad" aria-label="Question ${q.num}"><div class="top">${b('qprev', i !== 0, 'Previous question', 'back')}
       <span class="set">${P.set && i >= 0 ? `${i + 1} of ${nums.length}` : ''}</span>${b('qnext', i < nums.length - 1, 'Next question', 'chev')}</div>
@@ -937,7 +978,7 @@ function padHtml(nums){
     ${q.mine ? `<div class="btns"><button class="btn" data-do="qopen">Next unanswered</button>${hide ? `<button class="btn" data-do="reveal">Show the answer</button>` : ''}
       ${shown && q.club ? ext(`https://gmatclub.com/forum/viewtopic.php?t=${q.club}`, 'Explanations on GMAT Club', 'btn') : ''}
       ${shown && !right(q) && re.length < 3 ? `<button class="btn" data-do="again" data-v="1">Reattempted, right</button><button class="btn" data-do="again" data-v="">Reattempted, wrong</button>` : ''}</div>` : ''}
-    <textarea id="note" placeholder="What you learned" aria-label="Notes for question ${q.num}">${esc(q.notes || '')}</textarea>
+    <textarea id="note" data-q="${q.num}" placeholder="What you learned" aria-label="Notes for question ${q.num}">${esc(q.notes || '')}</textarea>
     <label class="row" style="padding:6px 0;margin-top:6px"><span class="x">Mastered</span><input type="checkbox" class="switch" id="mastered" ${q.mastered ? 'checked' : ''}></label>
     ${q.mine ? `<button class="plain" data-do="takeback" style="padding:0">Take back my answer</button>` : ''}</section>`;
 }
@@ -959,9 +1000,15 @@ function answer(x){
 function reveal(){ keep.set('seen', [...new Set([...keep.get('seen', []), P.num])]); draw(); }
 function again(ok){ const q = og(P.num), k = ['re1', 're2', 're3'].find(k => q[k] == null); if (!k) return; q[k] = ok ? 1 : 0; draw(); qPost('/reattempt', {right: ok}); }
 function takeBack(){ const q = og(P.num); q.mine = null; q.seconds = null; keep.set('seen', keep.get('seen', []).filter(n => n !== P.num)); Object.assign(P, {held: 0, t0: null, try: null}); draw(); qPost('/meta', {clear: true}); }
-function saveNote(){ const t = $('#note'), q = og(P.num); if (!t || !q || t.value.trim() === (q.notes || '')) return; q.notes = t.value.trim() || null; qPost('/meta', {notes: t.value}); }
-function qStep(d){ const n = qSet(), i = n.indexOf(P.num), to = i < 0 ? n[0] : n[i + d]; if (to) { saveNote(); go('gmat/questions/' + to); } }
-function qNextOpen(){ const n = qSet(), i = n.indexOf(P.num), to = [...n.slice(i + 1), ...n.slice(0, Math.max(i, 0))].find(x => !og(x)?.mine); if (to) { saveNote(); go('gmat/questions/' + to); } else toast('Every question here is answered'); }
+// the note belongs to the question it was typed under, whatever is open by now
+function saveNote(){ const t = $('#note'), q = t && og(t.dataset.q); if (!q || t.value.trim() === (q.notes || '')) return; q.notes = t.value.trim() || null;
+  SH.api(`/api/gmat/og/${q.num}/meta`, {json: {notes: t.value}}).catch(e => toast(e.message)); }
+let noteT = 0;
+document.addEventListener('input', e => { if (e.target.id === 'note') { clearTimeout(noteT); noteT = setTimeout(saveNote, 1000); } });
+// a question just answered can drop out of the filtered list: step from where it was, not from the start
+const after = (n, d) => (d > 0 ? n.find(x => x > P.num) : [...n].reverse().find(x => x < P.num)) ?? n[d > 0 ? 0 : n.length - 1];
+function qStep(d){ const n = qSet(), i = n.indexOf(P.num), to = i < 0 ? after(n, d) : n[i + d]; if (to) { saveNote(); go('gmat/questions/' + to); } }
+function qNextOpen(){ const n = qSet(), at = n.indexOf(P.num), i = at >= 0 ? at : n.findIndex(x => x > P.num) - 1, to = [...n.slice(i + 1), ...n.slice(0, Math.max(i, 0))].find(x => !og(x)?.mine); if (to) { saveNote(); go('gmat/questions/' + to); } else toast('Every question here is answered'); }
 
 /* ---------- Homework ---------- */
 const hwNums = h => [...h.og_easy_nums, ...h.og_medium_nums, ...h.og_hard_nums];
@@ -1050,10 +1097,10 @@ async function errDone(id, result){
 }
 
 /* ---------- BITS: courses ---------- */
-const mine = () => (mem(COURSES) || []).filter(c => c.status === 'current' || (c.components.length && c.status !== 'done'));
+const mine = () => (mem(COURSES) || []).filter(c => c.status === 'current' || (c.components.length && !['done', 'dropped'].includes(c.status)));
 function courseUrls(){ return mine().flatMap(c => [`/api/files?course_id=${c.id}`, ...(c.components.length && c.status === 'current' ? [`/api/predict/course/${c.id}`] : [])]); }
 const evalSub = x => [x.date && `${fmt(x.date)}, ${inDays(x.date)}`, x.start && (/^\d\d:\d\d$/.test(x.start) ? t12(x.start) : x.start), x.room && 'Room ' + x.room, x.weightage != null && `${x.weightage}%`, x.nature].filter(Boolean).join(', ');
-const evalRow = (x, log) => `<button class="row" data-do="marks" data-n="${x.id}"><span class="x"><span class="t">${esc(x.title || x.code ? `${x.title || x.code}: ${x.name}` : x.name)}</span><span class="s">${esc(evalSub(x))}</span></span><span class="v">${x.marks != null ? `<b>${x.marks}</b><span class="sub"> of ${x.max_marks ?? x.weightage}</span>` : log || (x.date && x.date <= today()) ? '<span class="lnk">Add marks</span>' : ''}</span></button>`;
+const evalRow = (x, log) => `<button class="row" data-do="marks" data-n="${x.id}"><span class="x"><span class="t">${esc(x.title || x.code ? `${x.title || x.code}: ${x.name}` : x.name)}</span><span class="s">${esc(evalSub(x))}</span></span><span class="v">${x.marks != null ? `<b>${x.marks}</b>${(x.max_marks ?? x.weightage) != null ? `<span class="sub"> of ${x.max_marks ?? x.weightage}</span>` : ''}` : log || (x.date && x.date <= today()) ? '<span class="lnk">Add marks</span>' : ''}</span></button>`;
 function predText(p){
   if (!p || p.method === 'none') return '';
   if (p.method !== 'class average') return `So far ${p.scored} of ${p.of} (${p.pct}%), roughly a ${p.now}. Add class averages for an estimate against the class.`;
@@ -1077,7 +1124,10 @@ function marksSheet(id){
   if (!x) return;
   openSheet({title: x.name, save: 'Save', html: `<p class="gf" style="padding:0 4px 12px"><b>${esc(c.title || c.code)}</b><br>${esc(evalSub(x))}</p><div class="grp">${fld('Marks', 'marks', 'number', x.marks, 'step="0.01" inputmode="decimal"')}${fld('Out of', 'max_marks', 'number', x.max_marks ?? x.weightage, 'step="0.01" inputmode="decimal"')}${fld('Class average', 'avg', 'number', x.class_avg, 'step="0.01" inputmode="decimal"')}</div>
       ${AREA('notes', 'What went wrong').replace('></textarea>', `>${esc(x.notes || '')}</textarea>`)}<p class="gf">Add the class average when it's announced. It's what makes the grade estimate useful.</p>`, async submit(f){
-    if (f.marks !== '' && (f.marks !== String(x.marks ?? '') || f.max_marks !== String(x.max_marks ?? x.weightage ?? '') || f.notes !== (x.notes || ''))) await SH.api(`/api/components/${id}/log`, {json: {marks: n0(f.marks), max_marks: n0(f.max_marks), notes: f.notes || null}});
+    if (f.marks !== String(x.marks ?? '') || f.max_marks !== String(x.max_marks ?? x.weightage ?? '') || f.notes !== (x.notes || '')) {
+      const clear = [f.marks === '' && x.marks != null && 'marks', f.notes === '' && x.notes && 'notes'].filter(Boolean).join(',');
+      await SH.api(`/api/components/${id}/log`, {json: {marks: n0(f.marks), max_marks: n0(f.max_marks), notes: f.notes || null, ...(clear && {clear})}});
+    }
     if (f.avg !== String(x.class_avg ?? '')) await SH.api(`/api/components/${id}/avg`, {json: {class_avg: n0(f.avg)}});
     await refresh(); stale = true; toast('Saved');
   }});
@@ -1101,7 +1151,7 @@ function gradesHtml(){
 }
 async function setExpected(id, v){
   const c = mem(COURSES).find(x => x.id === +id);
-  try { await SH.api(`/api/courses/${id}`, {method: 'PATCH', json: {status: c.status, units: c.units, grade: c.grade, expected: v || null}}); } catch (e) { toast(e.message); }
+  try { await SH.api(`/api/courses/${id}`, {method: 'PATCH', json: {expected: v || null}}); } catch (e) { toast(e.message); }
   CALC = null; await refresh();
 }
 const GP = {'A': 10, 'A-': 9, 'B': 8, 'B-': 7, 'C': 6, 'C-': 5, 'D': 4, 'E': 2};
@@ -1110,7 +1160,8 @@ function calcReset(mode = CALC?.mode || 'default'){
   CALC = {mode, target: CALC?.target || '', terms: mem('/api/history').terms.map(t => ({term: t.term, rows: t.courses.map(c => ({name: c.title || c.code, code: c.code, units: c.units || 0, nogpa: c.kind === 'NOGPA', orig: c.grade || '', grade: c.grade || (mode === 'projected' ? expect(c) || '' : '')}))}))};
 }
 function calcHtml(){
-  if (!CALC) calcReset();
+  const src = JSON.stringify(mem('/api/history').terms.map(t => t.courses.map(c => [c.code, c.grade, c.units, c.expected])));
+  if (!CALC || CALC.src !== src) { calcReset(); CALC.src = src; }
   const opt = s => `<option value="">–</option>${Object.keys(GP).map(k => `<option ${k === s ? 'selected' : ''}>${k}</option>`).join('')}`;
   const row = (r, i, j) => `<div class="row"><span class="x"><span class="t">${esc(r.name)}</span><span class="s">${esc([r.code, r.added ? '' : `${r.units} units`, r.nogpa ? 'not in CGPA' : ''].filter(Boolean).join(', '))}</span></span>${r.added ? `<button class="plain" data-do="calcdel" data-v="${i},${j}">Remove</button><input type="number" data-cu="${i},${j}" value="${r.units}" min="0" max="25" aria-label="Units">` : ''}<select data-cg="${i},${j}" aria-label="Grade for ${esc(r.name)}" ${r.nogpa ? 'disabled' : ''}>${opt(r.grade)}</select></div>`;
   return `<div class="segs">${seg('calc', CALC.mode, [['default', 'Grades that are out'], ['projected', 'With expected grades']], 'Start from')}</div><div class="figs" id="cout" aria-live="polite"></div>
@@ -1210,6 +1261,7 @@ $('#sheet').addEventListener('submit', async e => {
 let toastT = 0, toastRun = null;
 function toast(text, act){
   const t = $('#toast'); clearTimeout(toastT); toastRun = act?.[1];
+  const over = $$('dialog[open]').pop() || document.body; if (t.parentNode !== over) over.append(t);
   t.innerHTML = `<span>${esc(text)}</span>${act ? `<button data-do="toast">${act[0]}</button>` : ''}`; t.hidden = false;
   toastT = setTimeout(() => { t.hidden = true; }, act ? 5000 : 2600);
 }
@@ -1276,7 +1328,7 @@ const cmd = window.StudyHubCommand;
 const DO = {
   tick: (b, id) => tick(+id, !task(id).done), expand: (b, id) => { openRow = openRow === +id ? null : +id; draw(); }, link: (b, id) => linkSheet(+id),
   more: (b, id) => { const r = b.getBoundingClientRect(); taskMenu(+id, r.left + r.width / 2, r.bottom - 6, b); },
-  status: statusSheet, side: toggleSide, sync: syncNow, sheetx: closeSheet, findx: () => $('#find').close(), toast: () => { $('#toast').hidden = true; toastRun?.(); }, dropfailed: () => { SH.dropFailed(); drawStatus(); },
+  status: statusSheet, side: toggleSide, sync: syncNow, sheetx: closeSheet, findx: () => $('#find').close(), toast: () => { $('#toast').hidden = true; toastRun?.(); }, dropfailed: () => { SH.dropFailed(); drawStatus(); }, pickdata: () => { closeSheet(); window.StudyHubPickData?.(); },
   paste: async () => { const i = $('#sheet [name=url]'); try { i.value = (await navigator.clipboard.readText()).trim(); } catch { toast('Press and hold the box, then tap Paste'); } i.focus(); },
   unlink: b => { $('#sheet [name=url]').value = ''; b.closest('form').requestSubmit(); },
   ans: b => answer(b.dataset.v), reveal, again: b => again(!!b.dataset.v), takeback: takeBack, qprev: () => qStep(-1), qnext: () => qStep(1), qopen: qNextOpen, leaveset: () => { P.set = null; draw(); },
@@ -1346,7 +1398,8 @@ function endSwipe(e){
 document.addEventListener('pointerup', endSwipe); document.addEventListener('pointercancel', endSwipe);
 document.addEventListener('contextmenu', e => { const r = e.target.closest?.('.task'); if (!r) return; e.preventDefault(); if ($('#menu').hidden) taskMenu(+r.dataset.id, e.clientX, e.clientY, r); });
 let pull = null;
-$('#scroll').addEventListener('touchstart', e => { pull = $('#scroll').scrollTop <= 0 && e.touches.length === 1 ? {y: e.touches[0].clientY, d: 0} : null; }, {passive: true});
+$('#scroll').addEventListener('touchstart', e => { pull = $('#scroll').scrollTop <= 0 && e.touches.length === 1 && !e.target.closest('.list') ? {y: e.touches[0].clientY, d: 0} : null; }, {passive: true});
+$('#scroll').addEventListener('touchcancel', () => { pull = null; $('#pull').style.height = 0; }, {passive: true});
 $('#scroll').addEventListener('touchmove', e => { if (!pull || sw?.on) return; pull.d = $('#scroll').scrollTop > 0 ? 0 : Math.max(0, (e.touches[0].clientY - pull.y) * .45); $('#pull').style.height = Math.min(pull.d, 74) + 'px'; $('#pull i').style.transform = `rotate(${pull.d * 5}deg)`; }, {passive: true});
 $('#scroll').addEventListener('touchend', async () => { if (!pull) return; const d = pull.d; pull = null; if (d < 60) { $('#pull').style.height = 0; return; } $('#pull').style.height = '50px'; $('#pull').classList.add('go'); await syncNow(); $('#pull').classList.remove('go'); $('#pull').style.height = 0; });
 let ex = null, sx = null;
@@ -1355,6 +1408,8 @@ document.addEventListener('touchstart', e => { const t = e.touches[0]; ex = inne
 document.addEventListener('touchmove', e => { const t = e.touches[0]; if (ex && t.clientX - ex[0] > 36 && Math.abs(t.clientY - ex[1]) < 30) { document.body.classList.add('side'); ex = null; } }, {passive: true});
 $('#side').addEventListener('touchstart', e => { sx = [e.touches[0].clientX, e.touches[0].clientY]; }, {passive: true});
 $('#side').addEventListener('touchmove', e => { if (sx && sx[0] - e.touches[0].clientX > 50 && Math.abs(sx[1] - e.touches[0].clientY) < 40) { document.body.classList.remove('side'); sx = null; } }, {passive: true});
+
+$('#side').addEventListener('click', e => { if (e.target.closest('a')) document.body.classList.remove('side'); });
 
 /* ---------- keyboard ---------- */
 let cmdT = 0;
@@ -1396,11 +1451,12 @@ document.addEventListener('keydown', e => {
 });
 document.addEventListener('keyup', e => { if (e.key === 'Meta') { clearTimeout(cmdT); if (!NATIVE()) showKeys(false); } });
 window.addEventListener('blur', () => clearTimeout(cmdT));
+document.addEventListener('keydown', e => { if (e.metaKey && e.key.toLowerCase() === 'r') { e.preventDefault(); syncNow(); } });
 
 /* ---------- start ---------- */
 window.addEventListener('hashchange', route);
 if (keep.get('noside', false)) document.body.classList.add('noside');
-SH.init({onState: drawStatus, onChange: () => refresh()});
+SH.init({onState: drawStatus, onChange: async () => { await refresh(); await load(SHEET).catch(() => {}); await load(LOG).catch(() => {}); drawNav(); }});
 route().then(async () => { for (const u of [SHEET, COURSES, LOG, '/api/accounts']) if (!mem(u)) await load(u).catch(() => {}); drawNav(); });   // search and the counts use these
 
 </script>
@@ -1424,6 +1480,7 @@ route().then(async () => { for (const u of [SHEET, COURSES, LOG, '/api/accounts'
       catch (x) { err.textContent = x.needs ? x.message : "That isn't the StudyHub-data file. Choose the one you downloaded."; e.target.value = ''; }
     };
   };
+  window.StudyHubPickData = () => { pick(); box.querySelector('p').textContent = 'Choose the newer StudyHub-data file. Changes you made here are kept.'; box.querySelector('div').insertAdjacentHTML('beforeend', '<button type="button" class="plain">Cancel</button>'); box.querySelector('button').onclick = () => box.remove(); };
   if (ios && !app) show(`<h1 id="setup-t">Install StudyHub</h1><ol><li>Tap <b>Share</b> at the top of Safari.</li><li>Tap <b>Add to Home Screen</b>, then <b>Add</b>.</li><li>Open <b>StudyHub</b> from your Home Screen.</li></ol>
     <p>If you don't see Add to Home Screen, open this page in Safari.</p>`);
   else SH.empty.then(yes => { if (yes) pick(); });
