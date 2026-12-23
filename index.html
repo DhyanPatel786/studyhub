@@ -828,7 +828,7 @@ function todayHtml(){
   const s = mem(SHEET), t = mem('/api/today'), c = mem('/api/cgpa'), n = s.next_class, wk = s.plan.filter(p => p.week === s.week), todo = wk.filter(p => !p.done), behind = s.plan.filter(p => !p.done && s.weeks[p.week_label]?.end < today());
   const w = s.weeks[wk[0]?.week_label]; let h = '';
   if (n) h += `<section class="hero"><div class="x"><div class="k">${n.live ? 'Class is on now' : `Next class, ${inDays(n.date)}`}</div><div class="t">${esc(nice(n.what))}</div><div class="num">${fmtLong(n.date)}, ${span(n.time, n.end)}</div></div>
-    ${ext(n.url, 'Live class', 'btn')}<div class="f">Opens live classes in myIMS. A class shows there only when IMS has one running or scheduled.</div></section>`;
+    ${ext(n.url, 'Live class', 'btn')}<div class="f">Opens your class channel in myIMS. Look under Upcoming: a class shows there only when IMS has scheduled it.</div></section>`;
   h += `<div class="cols"><div><div class="gh"><h2>Next up for GMAT</h2><span class="sub end num">${wk.length - todo.length} of ${wk.length} this week</span></div>`;
   h += todo.length ? taskList(todo.slice(0, 6)) : `<p class="empty">This week's tasks are all done.</p>`;
   h += `<div class="grp" style="margin-top:12px">${navRow('gmat/plan', `All of week ${s.week}`, w ? `${short(w.start)} to ${short(w.end)}, ${plural(todo.length, 'task')} left` : '')}
