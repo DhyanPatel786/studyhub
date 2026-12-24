@@ -8,7 +8,7 @@
 <meta name="format-detection" content="telephone=no">
 <meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme:light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme:dark)">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-UBI8np56pzJ8K1CRWlFveKhub1NWJsw/FjZf00SA/Qg=' 'sha256-PiI3Q61yS9Xeqmtc6CruxCsU5DXxY0igZsPwpSxWqzg=' 'sha256-gkIx7m1HNbWFwN/XSY06PsS7+799s9nouABmQQ58Ddw=' 'sha256-PkiHgWfADy3eVsthiCCP4wsjCjrJgQcwrcuDeuTak/0=' 'sha256-YmoKMY+6lLHOEbUS8KDeaCkfbEbhMl7l/MJsOSjfab4='; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-UBI8np56pzJ8K1CRWlFveKhub1NWJsw/FjZf00SA/Qg=' 'sha256-ttKQi0dnltztEm4iJbI9gy7jNvLQJuXTi1FOCRTTgts=' 'sha256-gkIx7m1HNbWFwN/XSY06PsS7+799s9nouABmQQ58Ddw=' 'sha256-QQNhNkfoK8PQgK0Wq3oYA+rfU92ax7wwMdj6qM/4vuo=' 'sha256-PDoMvItBWYMOxWR1mMhC1b0bOLjdgJHtYJA6rdXeoWc=' 'sha256-YmoKMY+6lLHOEbUS8KDeaCkfbEbhMl7l/MJsOSjfab4='; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-180.png">
@@ -509,6 +509,8 @@ const SH = (() => {
     }
     const key = url in data ? url : path in data ? path : url;
     if (path === '/api/predict/basis' && !(key in data)) return {};   // a copy made before the laptop knew about it
+    if (path === '/api/cal' && !(key in data)) return {items: (data['/api/calendar'] || []).map(e => ({id: e.event_id, src: 'google', layer: e.kind === 'gmat' || /^GMAT/i.test(e.title) ? 'gmat' : 'bits', title: e.title, start: e.start, end: e.end,
+      all_day: e.all_day, where: e.location, kind: e.kind, code: e.code, course: e.course, account: e.account, cal: e.account, eid: e.account ? btoa(e.event_id + ' ' + e.account).replace(/=+$/, '') : null})), weeks: [], live: []};   // the same: an older copy
     if (!(key in data)) throw new Error("This isn't in the iPad app.");
     const d = structuredClone(data[key]);
     for (const o of box) change(path, d, o);
@@ -768,12 +770,406 @@ if (typeof module !== 'undefined') module.exports = PRED;
 
 </script>
 <script>
+/* The Calendar page, the same one in both apps: Google Calendar next to every date StudyHub knows.
+   CAL.mount(el, {data, ext, keep, links, scope, full, pull, link, unlink}) draws it; scope 'bits' or 'gmat' starts with
+   only those events on, and full() opens the page with all of them; the app around it says how links open and where
+   settings are kept. pull/link/unlink exist on the laptop only: that's where Google Calendar is read (gcal.py).
+   Nothing here writes to Google. A new event opens in Google Calendar, filled in, and is saved there.
+   Times are the ones written in the data (IST), never shifted. */
+const CAL = (() => {
+  const e_ = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+  const p2 = n => String(n).padStart(2, '0');
+  const iso = d => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`, D = s => new Date(s + 'T00:00'), now = () => iso(new Date());
+  const add = (s, n) => { const d = D(s); d.setDate(d.getDate() + n); return iso(d); };
+  const diff = (a, b) => Math.round((D(b) - D(a)) / 864e5), monday = s => add(s, -((D(s).getDay() + 6) % 7));
+  const say = (s, o) => D(s).toLocaleDateString('en-GB', o);
+  const long = s => say(s, {weekday: 'long', day: 'numeric', month: 'long'}), brief = s => say(s, {day: 'numeric', month: 'short'});
+  const clock = m => { m = ((m % 1440) + 1440) % 1440; const h = Math.floor(m / 60); return `${h % 12 || 12}:${p2(m % 60)} ${h < 12 ? 'AM' : 'PM'}`; };
+  const range = (a, b) => { const A = clock(a), B = clock(b); return b == null || a === b ? A : `${A.slice(-2) === B.slice(-2) ? A.slice(0, -3) : A} to ${B}`; };
+  const len = m => m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
+  const mins = t => +t.slice(11, 13) * 60 + +t.slice(14, 16), nowMin = () => new Date().getHours() * 60 + new Date().getMinutes();
+  const LAYERS = [['bits', 'BITS'], ['gmat', 'GMAT'], ['me', 'Personal']], HOUR = 52;
+  const PRE = [[/^GMAT PRE HW\W+/i, 'Before class: '], [/^GMAT POST HW\W+/i, 'After class: '], [/^GMAT IMS Recording\W+/i, 'Recording: '], [/^GMAT IMS Study\W+/i, 'Study: '], [/^GMAT Class\W+/i, 'Class: ']];
+  const name = i => { for (const [r, w] of PRE) if (r.test(i.title)) return w + i.title.replace(r, '').replace(/\s+[–—-]\s+(?=\d+$)/, ' ').replace(/\s+[–—-]\s+/g, ', '); return i.title; };
+  const big = i => ['eval', 'exam', 'deadline', 'mock', 'quiz', 'midsem', 'compre'].includes(i.kind);
+
+  const CSS = `
+.kc{container-type:inline-size;--k:var(--card,var(--surface));--kt:var(--tint,var(--accent));--k2:var(--ink-2);--kl:var(--sep);--kf:rgba(118,118,128,.12);--bits:#1F5E6E;--gmat:#24366B;--me:#6E6E73;--on:#fff;font-size:15px;line-height:1.35}
+@media (prefers-color-scheme:dark){.kc{--kf:rgba(118,118,128,.26);--bits:#7CC9DB;--gmat:#A3B7F7;--me:#A1A1A6;--on:#0B1230}}
+.kc button,.kc-dlg button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;min-height:0;cursor:pointer;text-align:left}
+.kc a,.kc-dlg a{text-decoration:none}
+.kc .kb,.kc-dlg .kb{display:inline-flex;align-items:center;justify-content:center;min-height:36px;padding:0 14px;border-radius:9px;background:var(--kf);color:var(--ink);font-weight:500;white-space:nowrap}
+.kc .kb.go,.kc-dlg .kb.go{background:var(--kt);color:#fff;font-weight:600}
+@media (prefers-color-scheme:dark){.kc .kb.go,.kc-dlg .kb.go{color:#0B1230}}
+.kc .kb:active,.kc-dlg .kb:active{opacity:.7}
+.kc-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin:0 0 10px}
+.kc.kc .kc-bar h2{font:600 22px/1.2 var(--font-display,var(--disp));letter-spacing:-.015em;margin:0 auto 0 4px;padding:0}
+.kc-ar{display:flex}.kc .kc-ar button{width:36px;height:36px;display:grid;place-items:center;border-radius:9px;color:var(--kt);font-size:24px;line-height:1}
+.kc .kc-ar button:hover{background:var(--kf)}
+.kc-views{display:inline-flex;padding:2px;border-radius:9px;background:var(--kf)}
+.kc .kc-views button{min-height:32px;padding:0 13px;border-radius:7px;font-weight:500}
+.kc .kc-views [aria-pressed=true]{background:var(--k);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.14)}
+@media (prefers-color-scheme:dark){.kc .kc-views [aria-pressed=true]{background:#636366}}
+.kc-sub{display:flex;flex-wrap:wrap;align-items:center;gap:2px 18px;margin:0 0 12px;color:var(--k2)}
+.kc-sub .r{margin-left:auto;display:flex;align-items:center;gap:18px}.kc .kc-sub .r button{color:var(--kt);min-height:36px}
+.kc .kc-lay{display:inline-flex;align-items:center;gap:8px;min-height:36px;color:var(--ink)}
+.kc-lay i{width:16px;height:16px;border-radius:5px;border:2px solid var(--c);display:grid;place-items:center}
+.kc-lay[aria-pressed=true] i{background:var(--c)}.kc-lay[aria-pressed=true] i::after{content:"";width:7px;height:4px;border:solid var(--on);border-width:0 0 2px 2px;transform:translateY(-1px) rotate(-45deg)}
+.kc-lay[aria-pressed=false]{color:var(--k2)}
+.c-bits{--c:var(--bits)}.c-gmat{--c:var(--gmat)}.c-me{--c:var(--me)}
+.kc-main{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-items:start}
+@container (min-width:860px){.kc-main.two{grid-template-columns:minmax(0,1fr) 300px}}
+.kc-month{background:var(--k);border-radius:14px;overflow:hidden}
+.kc-dow,.kc-wk{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
+.kc-dow span{padding:9px 9px 6px;font-size:13px;color:var(--k2)}
+.kc-wk{border-top:.5px solid var(--kl)}
+.kc .kc-day{position:relative;min-height:104px;padding:5px 4px 6px;border-left:.5px solid var(--kl);cursor:pointer;display:flex;flex-direction:column;gap:2px;min-width:0}
+.kc-day:first-child{border-left:0}
+.kc-day.out>*{opacity:.42}
+.kc-day .n{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;font-size:15px;font-variant-numeric:tabular-nums}
+.kc-day.today .n{background:var(--kt);color:#fff;font-weight:600}
+@media (prefers-color-scheme:dark){.kc-day.today .n{color:#0B1230}}
+.kc-day[aria-selected=true]{background:var(--kf)}
+.kc-day:focus-visible{outline:3px solid var(--kt);outline-offset:-3px;border-radius:4px}
+.kc .kc-ev{display:block;width:100%;padding:2px 6px;border-radius:5px;font-size:12.5px;line-height:17px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--ink);background:color-mix(in srgb,var(--c) 15%,transparent)}
+.kc .kc-ev.c-me{background:none;color:var(--k2)}
+.kc .kc-ev.big{background:var(--c);color:var(--on);font-weight:600}
+.kc-more{font-size:12.5px;color:var(--k2);padding:0 6px}
+.kc-dots{display:none;gap:3px;justify-content:center;flex-wrap:wrap}.kc-dots i{width:6px;height:6px;border-radius:50%;background:var(--c)}
+@container (max-width:639px){
+  .kc .kc-day{min-height:54px;align-items:center;padding:3px 0}.kc-day .kc-ev,.kc-day .kc-more{display:none!important}.kc-dots{display:flex}
+  .kc-dow span{text-align:center;padding-inline:0}
+  .kc.kc .kc-bar h2{order:-1;flex-basis:100%;margin:0}
+}
+.kc-gw{font-size:13px;color:var(--k2)}
+.kc.kc .kc-panel h3{color:var(--ink);font:600 18px/1.25 var(--font-display,var(--disp));letter-spacing:-.01em;margin:0}
+.kc-ph{display:flex;align-items:baseline;gap:10px;padding:2px 4px 8px}.kc-ph button{margin-left:auto;color:var(--kt);font-weight:600;min-height:32px;white-space:nowrap}
+.kc-list{background:var(--k);border-radius:12px;overflow:hidden}
+.kc .kc-row{position:relative;display:grid;grid-template-columns:4px minmax(0,1fr);gap:11px;width:100%;padding:10px 14px 10px 12px;min-height:44px;color:var(--ink)}
+.kc-row+.kc-row::before,.kc-free+.kc-row::before,.kc-row+.kc-free::before{content:"";position:absolute;top:0;left:27px;right:0;border-top:.5px solid var(--kl)}
+.kc-row>i{border-radius:2px;background:var(--c)}.kc-row.past{opacity:.5}
+.kc-row b{display:block;font-weight:500;overflow-wrap:anywhere}.kc-row.big b{font-weight:600}
+.kc-row small,.kc-free{font-size:13.5px;color:var(--k2);font-variant-numeric:tabular-nums}
+.kc button.kc-row:hover{background:var(--kf)}
+.kc-row:focus-visible{outline:3px solid var(--kt);outline-offset:-3px}
+.kc .kc-free{position:relative;display:block;width:100%;padding:8px 14px 8px 27px;min-height:36px}
+.kc .kc-free:hover{color:var(--kt)}
+.kc-none{color:var(--k2);padding:12px 4px;margin:0}
+.kc-grid{background:var(--k);border-radius:14px;overflow:hidden}
+.kc-cols{display:grid;grid-template-columns:52px repeat(var(--n),minmax(0,1fr))}
+.kc-top{overflow:hidden;scrollbar-gutter:stable}
+.kc-hd{padding:8px 4px;text-align:center;font-size:13px;color:var(--k2);border-left:.5px solid var(--kl)}.kc-hd b{display:block;margin:2px auto 0;width:32px;height:32px;border-radius:50%;font:500 18px/32px var(--font-display,var(--disp));color:var(--ink)}
+.kc-hd.today b{background:var(--kt);color:#fff}
+@media (prefers-color-scheme:dark){.kc-hd.today b{color:#0B1230}}
+.kc-ad{border-left:.5px solid var(--kl);border-top:.5px solid var(--kl);padding:3px;display:flex;flex-direction:column;gap:2px;min-height:26px;min-width:0}
+.kc-ad.l{border-left:0;font-size:11.5px;color:var(--k2);text-align:right;padding:5px 6px 0 0}
+.kc-scroll{height:min(66vh,680px);overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;border-top:.5px solid var(--kl);position:relative}
+.kc-hours{position:relative;height:${24 * HOUR}px}
+.kc-hours>span{position:absolute;right:6px;transform:translateY(-50%);font-size:11.5px;color:var(--k2);white-space:nowrap;font-variant-numeric:tabular-nums}
+.kc-col{position:relative;height:${24 * HOUR}px;border-left:.5px solid var(--kl);background:repeating-linear-gradient(to bottom,transparent 0 ${HOUR - 1}px,var(--kl) ${HOUR - 1}px ${HOUR}px);cursor:pointer}
+.kc .kc-b{position:absolute;overflow:hidden;border-radius:6px;padding:2px 6px;font-size:12.5px;line-height:1.25;color:var(--ink);background:color-mix(in srgb,var(--c) 17%,var(--k));box-shadow:inset 3px 0 0 var(--c),0 0 0 1px var(--k);padding-left:9px}
+.kc-b.c-me{color:var(--k2)}.kc .kc-b.big{background:var(--c);color:var(--on)}.kc .kc-b:not(.tiny){display:flex;flex-direction:column;justify-content:flex-start}.kc-b b{font-weight:600;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:var(--l,1);overflow:hidden;overflow-wrap:anywhere;hyphens:auto;flex:none}.kc-b span{white-space:nowrap}.kc-b.past{opacity:.55}
+.kc-b.tiny{padding-block:0;line-height:15px;white-space:nowrap}.kc-b.tiny b{display:inline}
+.kc-b:focus-visible,.kc-ev:focus-visible{outline:3px solid var(--kt);outline-offset:1px;z-index:3}
+.kc-now{position:absolute;left:0;right:0;border-top:2px solid #FF3B30;pointer-events:none;z-index:2}.kc-now::before{content:"";position:absolute;left:-5px;top:-6px;width:10px;height:10px;border-radius:50%;background:#FF3B30}
+.kc-gap{margin-top:18px}
+.kc input,.kc-dlg input{font:inherit;font-size:16px;color:var(--ink);background:var(--kf);border:0;border-radius:9px;min-height:42px;padding:8px 12px;width:100%;-webkit-appearance:none;appearance:none}
+.kc input:focus,.kc-dlg input:focus{outline:3px solid var(--kt);outline-offset:0;box-shadow:none}
+.kc-foot{margin:18px 0 0;font-size:13.5px;color:var(--k2)}.kc .kc-foot button,.kc .kc-foot a{color:var(--kt);font-weight:500}
+.kc-foot .bad{color:var(--bad,var(--warn))}
+.kc-set{background:var(--k);border-radius:14px;padding:4px 18px;margin-top:18px}.kc-set summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600;list-style:none}.kc-set summary::-webkit-details-marker{display:none}
+.kc-set summary::after{content:"›";margin-left:auto;font-size:20px;font-weight:400;color:var(--k2);transition:transform .2s}.kc-set[open] summary::after{transform:rotate(90deg)}
+.kc-set ol{margin:0 0 12px;padding-left:20px;line-height:1.5}.kc-set li{margin:7px 0}.kc-set p{margin:0 0 14px;color:var(--k2);font-size:14px;max-width:70ch}
+.kc-set form{display:flex;gap:10px;margin:0 0 12px}.kc-set .has{display:flex;align-items:center;gap:12px;padding:6px 0}.kc .kc-set .has button{margin-left:auto;color:var(--kt)}
+.kc-dlg{--k:var(--card,var(--surface));--kt:var(--tint,var(--accent));--k2:var(--ink-2);--kl:var(--sep);--kf:rgba(118,118,128,.14);border:0;padding:0;margin:auto;width:min(490px,calc(100vw - 32px));max-height:88vh;border-radius:16px;background:var(--k);color:var(--ink);box-shadow:0 20px 70px rgba(0,0,0,.35);overflow:auto;font-size:15px;line-height:1.4}
+.kc-dlg::backdrop{background:rgba(0,0,0,.3)}
+.kc-dlg .in{padding:20px 22px 22px}.kc-dlg .top{display:flex;gap:12px;align-items:flex-start}.kc-dlg h2{font:600 21px/1.25 var(--font-display,var(--disp));letter-spacing:-.012em;margin:0 0 4px;flex:1;overflow-wrap:anywhere}
+.kc-dlg .top button{width:44px;height:44px;margin:-10px -12px 0 0;display:grid;place-items:center;font-size:24px;color:var(--k2)}
+.kc-dlg p{margin:0 0 3px;color:var(--k2)}.kc-dlg p.w{color:var(--ink)}.kc-dlg .bs{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.kc-dlg label{display:block;font-size:13.5px;color:var(--k2);margin-top:12px}.kc-dlg label input{margin-top:4px}.kc-dlg .three{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr);gap:10px}.kc-dlg .three input{padding-inline:10px;min-width:0}
+.kc-dlg .clash{margin-top:12px;color:var(--ink)}.kc-dlg .kb{min-height:42px}
+@container (min-width:0px) and (max-width:480px){.kc-set form{flex-direction:column}}
+@media (max-width:480px){.kc-dlg .three{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.kc-dlg .three label:first-child{grid-column:1/-1}}
+@media (pointer:coarse){.kc .kb,.kc .kc-ar button,.kc .kc-lay,.kc .kc-views button,.kc .kc-free,.kc .kc-ph button,.kc .kc-foot button{min-height:44px}.kc .kc-ar button{width:44px;height:44px}}`;
+
+  let H = null, el = null, X = null, dlg = null, S = {view: 'month', at: now(), off: [], q: ''}, watch = null, narrow = false, looked = 0, timer = 0;
+
+  /* --- the data, by day --- */
+  const items = () => H.data.items || [];
+  const shown = () => items().filter(i => !S.off.includes(i.layer) && !(i.in_google && i.src !== 'google'));   // one row for one exam
+  function parts(i){   // -> the days it covers and its minutes on each
+    const a = i.start.slice(0, 10);
+    if (i.all_day) { const last = i.end && i.end.slice(0, 10) > a ? add(i.end.slice(0, 10), -1) : a; return {a, b: last, all: true}; }
+    const s = mins(i.start), eDay = i.end ? i.end.slice(0, 10) : a, e = i.end ? mins(i.end) : Math.min(s + 60, 1440);
+    return {a, b: eDay > a && !e ? add(eDay, -1) : eDay, s, e, open: !i.end};
+  }
+  const on = (day, list = shown()) => list.map(i => ({i, p: parts(i)})).filter(({p}) => p.a <= day && day <= p.b).map(({i, p}) => ({i, all: p.all, open: p.open, s: p.all || day > p.a ? 0 : p.s, e: p.all || day < p.b ? 1440 : p.e || 1440, cont: day > p.a}))
+    .sort((x, y) => !!y.all - !!x.all || x.s - y.s || big(y.i) - big(x.i));
+  const week = day => (H.data.weeks || []).find(w => w.start <= day && day <= w.end);
+  const gone = (day, x) => day < now() || (day === now() && !x.all && x.e <= nowMin());
+  function free(day){   // gaps of 45 minutes or more between 8 AM and 11 PM, whatever is hidden
+    if (day < now() || day > (H.data.to || day)) return [];
+    const busy = on(day, items()).filter(x => !x.all).sort((a, b) => a.s - b.s), out = [];
+    let t = Math.max(480, day === now() ? Math.ceil(nowMin() / 15) * 15 : 0);
+    for (const x of [...busy, {s: 1380, e: 1380}]) { const to = Math.min(x.s, 1380); if (to - t >= 45) out.push({free: 1, s: t, e: to}); t = Math.max(t, x.e); }
+    return out;
+  }
+  const account = () => H.data.live?.[0]?.account || items().find(i => i.src === 'google' && i.account)?.account || '';
+  const au = () => account() ? `authuser=${encodeURIComponent(account())}` : '';
+  const site = () => { const [y, m, d] = S.at.split('-').map(Number); return `https://calendar.google.com/calendar/r/${{month: 'month', week: 'week', list: 'agenda'}[S.view]}/${y}/${m}/${d}?${au()}`; };
+  const stamp = (day, m) => add(day, Math.floor(m / 1440)).replace(/-/g, '') + `T${p2(Math.floor(m % 1440 / 60))}${p2(m % 60)}00`;
+  function draft(o){   // Google Calendar's own "new event" page, filled in
+    const dates = o.s == null ? `${o.date.replace(/-/g, '')}/${add(o.date, 1).replace(/-/g, '')}` : `${stamp(o.date, o.s)}/${stamp(o.date, o.e)}`;
+    return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(o.title || '')}&dates=${dates}&ctz=Asia%2FKolkata${o.where ? `&location=${encodeURIComponent(o.where)}` : ''}${au() ? '&' + au() : ''}`;
+  }
+
+  /* --- typing an event: "CE F342 quiz fri 4pm 1h @ NAB 6101" --- */
+  const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'], MON = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+  function parse(text, today = now()){
+    let t = ` ${text} `; const o = {title: '', date: null, s: null, e: null, where: ''};
+    const take = (r, f) => { const m = t.match(r); if (m && f(m) !== false) t = t.replace(m[0], ' '); return m; };
+    const day = (y, m, d) => { const x = new Date(y, m, d); return x.getMonth() === m && x.getDate() === d ? iso(x) : null; };
+    const soon = (m, d, y) => { let r = day(y || +today.slice(0, 4), m, d); if (r && !y && r < today) r = day(+today.slice(0, 4) + 1, m, d); if (!r) return false; o.date = r; };
+    const MN = `(${MON.join('|')})[a-z]*`, DN = '(sun|mon|tue|wed|thu|fri|sat)(?:day|sday|s|nesday|r|rs|rsday|urday)?';
+    take(/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/, m => { const r = day(+m[1], m[2] - 1, +m[3]); if (!r) return false; o.date = r; });
+    if (!o.date) take(new RegExp(`\\b(?:on\\s+)?(\\d{1,2})(?:st|nd|rd|th)?\\s+${MN}(?:\\s+(20\\d\\d))?\\b`, 'i'), m => soon(MON.indexOf(m[2].toLowerCase()), +m[1], +m[3]));
+    if (!o.date) take(new RegExp(`\\b(?:on\\s+)?${MN}\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?!\\s*(?:am|pm|:))(?:\\s+(20\\d\\d))?`, 'i'), m => soon(MON.indexOf(m[1].toLowerCase()), +m[2], +m[3]));
+    if (!o.date) take(/\b(?:on\s+)?(\d{1,2})\/(\d{1,2})(?:\/(\d{2}|\d{4}))?\b/, m => m[2] > 12 || m[2] < 1 ? false : soon(m[2] - 1, +m[1], m[3] ? +m[3] + (m[3] < 100 ? 2000 : 0) : 0));
+    if (!o.date) take(/\b(today|tonight|tomorrow|tmrw?|tmw)\b/i, m => { o.date = /^to(day|night)/i.test(m[1]) ? today : add(today, 1); });
+    if (!o.date) take(new RegExp(`\\b(?:on\\s+)?(next\\s+)?${DN}\\b`, 'i'), m => {
+      const k = DAYS.indexOf(m[2].toLowerCase()); o.date = m[1] ? add(monday(today), 7 + (k + 6) % 7) : add(today, ((k - D(today).getDay() + 7) % 7) || 7); });
+    const at = (h, m, ap) => { h = +h; m = +(m || 0); if (h > 23 || m > 59 || (ap && (h > 12 || !h))) return null; if (ap) h = h % 12 + (/p/i.test(ap) ? 12 : 0); return h * 60 + m; };
+    take(/\b(?:from\s+|at\s+)?(\d{1,2})(?::(\d{2}))?\s*([ap]m)?\s*(?:-|–|to|till|until)\s*(\d{1,2})(?::(\d{2}))?\s*([ap]m)?\b/i, m => {
+      if (!m[3] && !m[6] && !(m[2] && m[5])) return false;
+      const e = at(m[4], m[5], m[6] || (m[3] && +m[4] <= 12 ? m[3] : null)); let s = at(m[1], m[2], m[3] || (m[6] && +m[1] <= 12 ? m[6] : null));
+      if (s == null || e == null) return false;
+      if (!m[3] && s >= e) s -= 720;
+      if (s < 0) return false;
+      o.s = s; o.e = e > s ? e : !m[6] && e + 720 > s && e < 720 ? e + 720 : e + 1440; });
+    if (o.s == null) take(/\b(?:at\s+|from\s+)?(\d{1,2})(?::(\d{2}))?\s*([ap]m)\b/i, m => { const v = at(m[1], m[2], m[3]); if (v == null) return false; o.s = v; });
+    if (o.s == null) take(/\b(?:at\s+|from\s+)?(\d{1,2}):(\d{2})\b/, m => { const v = at(m[1], m[2]); if (v == null) return false; o.s = v; });
+    if (o.s == null) take(/\b(?:at\s+)?noon\b/i, () => { o.s = 720; });
+    let d = 0;
+    take(/\b(?:for\s+)?(\d+(?:\.\d+)?)\s*(?:h|hrs?|hours?)\b(?:\s*(\d{1,2})\s*(?:m|mins?|minutes?)\b)?/i, m => { d = Math.round(m[1] * 60) + +(m[2] || 0); });
+    if (!d) take(/\b(?:for\s+)?(\d{1,3})\s*(?:mins?|minutes?)\b/i, m => { d = +m[1]; });
+    if (o.s != null && o.e == null) o.e = o.s + (d || 60);
+    take(/\s(?:@\s*|(?:at|in)\s+(?=[A-Z0-9]|(?:the\s+)?(?:room|library|hostel|home|gym|mess|cafe|canteen|office|lab|campus|ground|auditorium|audi)\b))(\S.*?)\s*$/, m => { o.where = m[1].replace(/\s+/g, ' ').trim(); });
+    o.title = t.replace(/\s+/g, ' ').replace(/^[\s,;-]+|[\s,;-]+$|\s(?:on|at|from|for)\s*$/gi, '').trim();
+    return o;
+  }
+
+  /* --- drawing --- */
+  const cls = i => `c-${i.layer}${big(i) ? ' big' : ''}`;
+  const tip = (i, x) => `${name(i)}, ${x.all ? 'all day' : x.open ? clock(x.s) : range(x.s, x.e)}`;
+  function row(x, day){
+    if (x.free) return `<button class="kc-free" data-k="new" data-day="${day}" data-s="${x.s}" data-e="${Math.min(x.e, x.s + 60)}" title="Add something here">Free ${range(x.s, x.e)}, ${len(x.e - x.s)}</button>`;
+    const i = x.i, past = gone(day, x), live = day === now() && !x.all && x.s <= nowMin() && nowMin() < x.e && !x.open;
+    const s = [live ? `Now, until ${clock(x.e)}` : x.all ? (i.src === 'google' ? 'All day' : '') : x.open ? clock(x.s) : range(x.s, x.e), i.src !== 'google' && i.weight != null ? `worth ${i.weight}%` : '', i.src === 'email' ? 'from an email' : '', i.where && !/https?:/.test(i.where) ? i.where.split('\n')[0] : ''].filter(Boolean).join(', ');
+    return `<button class="kc-row ${cls(i)}${past ? ' past' : ''}" data-k="open" data-id="${e_(i.id)}" data-row><i></i><span><b>${e_(name(i))}</b>${s ? `<small>${e_(s)}</small>` : ''}</span></button>`;
+  }
+  function dayPanel(day){
+    const list = on(day), w = week(day), rows = [...list.filter(x => x.all), ...[...list.filter(x => !x.all), ...free(day)].sort((a, b) => a.s - b.s)], k = diff(now(), day);
+    return `<div class="kc-panel"><div class="kc-ph"><div><h3>${long(day)}</h3><span class="kc-gw">${[k === 0 ? 'Today' : k === 1 ? 'Tomorrow' : k === -1 ? 'Yesterday' : k > 0 ? `In ${k} days` : `${-k} days ago`, w && !S.off.includes('gmat') ? `GMAT ${w.label.toLowerCase()}` : ''].filter(Boolean).join(', ')}</span></div>
+      <button data-k="new" data-day="${day}">Add</button></div>${rows.length ? `<div class="kc-list">${rows.map(x => row(x, day)).join('')}</div>` : `<p class="kc-none">Nothing on this day.</p>`}</div>`;
+  }
+  function month(){
+    const first = S.at.slice(0, 8) + '01', from = monday(first), last = add(monday(add(iso(new Date(+S.at.slice(0, 4), +S.at.slice(5, 7), 1)), -1)), 6), list = shown(); let h = '';
+    for (let d = from; d <= last; d = add(d, 7)) h += `<div class="kc-wk" role="row">${[0, 1, 2, 3, 4, 5, 6].map(k => {
+      const day = add(d, k), xs = on(day, list).sort((a, b) => big(b.i) - big(a.i) || (a.i.layer === 'me') - (b.i.layer === 'me') || !!b.all - !!a.all || a.s - b.s), room = xs.length > 3 ? 2 : 3;
+      return `<div class="kc-day${day.slice(0, 7) !== S.at.slice(0, 7) ? ' out' : ''}${day === now() ? ' today' : ''}" role="gridcell" tabindex="${day === S.at ? 0 : -1}" aria-selected="${day === S.at}" data-k="day" data-day="${day}" aria-label="${long(day)}, ${xs.length ? `${xs.length} thing${xs.length > 1 ? 's' : ''}` : 'nothing'}">
+        <span class="n">${+day.slice(8)}</span>${xs.slice(0, room).map(x => `<button class="kc-ev ${cls(x.i)}" tabindex="-1" data-k="open" data-id="${e_(x.i.id)}" title="${e_(tip(x.i, x))}">${e_(name(x.i))}</button>`).join('')}
+        ${xs.length > room ? `<span class="kc-more">${xs.length - room} more</span>` : ''}<span class="kc-dots" aria-hidden="true">${[...new Set(xs.map(x => x.i.layer))].map(l => `<i class="c-${l}"></i>`).join('')}</span></div>`;
+    }).join('')}</div>`;
+    return `<div class="kc-main two"><div class="kc-month" role="grid" aria-label="${title()}"><div class="kc-dow" role="row">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<span role="columnheader">${d}</span>`).join('')}</div>${h}</div>${dayPanel(S.at)}</div>`;
+  }
+  const span7 = () => narrow ? [0, 1, 2].map(k => add(S.at, k)) : [0, 1, 2, 3, 4, 5, 6].map(k => add(monday(S.at), k));
+  function columns(xs){   // side by side where they overlap
+    const out = []; let group = [], end = -1;
+    const close = () => { const n = Math.max(0, ...group.map(g => g.c)) + 1; for (const g of group) g.n = n; out.push(...group); group = []; end = -1; };
+    for (const x of xs) {
+      const e = Math.max(x.e, x.s + 25); if (group.length && x.s >= end) close();
+      let c = 0; while (group.some(g => g.c === c && Math.max(g.e, g.s + 25) > x.s)) c++;
+      group.push({...x, c}); end = Math.max(end, e);
+    }
+    close(); return out;
+  }
+  function weekHtml(){
+    const days = span7(), list = shown(), per = days.map(d => on(d, list)), all = per.some(p => p.some(x => x.all));
+    return `<div class="kc-grid" style="--n:${days.length}"><div class="kc-cols kc-top"><span></span>${days.map(d => `<div class="kc-hd${d === now() ? ' today' : ''}">${say(d, {weekday: 'short'})}<b>${+d.slice(8)}</b></div>`).join('')}
+      ${all ? `<span class="kc-ad l">All day</span>${per.map(p => `<div class="kc-ad">${p.filter(x => x.all).map(x => `<button class="kc-ev ${cls(x.i)}" data-k="open" data-id="${e_(x.i.id)}" title="${e_(tip(x.i, x))}">${e_(name(x.i))}</button>`).join('')}</div>`).join('')}` : ''}</div>
+      <div class="kc-scroll" tabindex="-1"><div class="kc-cols"><div class="kc-hours" aria-hidden="true">${Array.from({length: 23}, (_, h) => `<span style="top:${(h + 1) * HOUR}px">${(h + 1) % 12 || 12} ${h + 1 < 12 ? 'AM' : 'PM'}</span>`).join('')}</div>
+      ${days.map((d, k) => `<div class="kc-col" data-k="slot" data-day="${d}">${columns(per[k].filter(x => !x.all)).map(x => { const ht = Math.max((x.e - x.s) / 60 * HOUR, 17), l = Math.floor((ht - 4) / 15.6);
+        return `<button class="kc-b ${cls(x.i)}${gone(d, x) ? ' past' : ''}${ht < 34 ? ' tiny' : ''}" data-k="open" data-id="${e_(x.i.id)}" title="${e_(tip(x.i, x))}" style="top:${x.s / 60 * HOUR}px;height:${ht}px;left:calc(${x.c / x.n * 100}% + 1px);width:calc(${100 / x.n}% - 3px);--l:${Math.max(1, l - 1)}"><b>${e_(name(x.i))}</b>${l >= 2 ? `<span>${clock(x.s)}</span>` : ''}</button>`; }).join('')}
+        ${d === now() ? `<div class="kc-now" style="top:${nowMin() / 60 * HOUR}px"></div>` : ''}</div>`).join('')}</div></div></div>`;
+  }
+  function listRows(){
+    const q = S.q.trim().toLowerCase().split(/\s+/).filter(Boolean), list = shown().filter(i => q.every(w => `${name(i)} ${i.title} ${i.code || ''} ${i.course || ''} ${i.where || ''}`.toLowerCase().includes(w))); let h = '', n = 0;
+    const end = q.length ? H.data.to || add(S.at, 240) : add(S.at, 45);
+    for (let d = S.at; d <= end && n < 200; d = add(d, 1)) { const xs = on(d, list).filter(x => !x.cont || d === S.at); n += xs.length; if (xs.length) h += `<div class="kc-panel kc-gap"><div class="kc-ph"><h3>${d === now() ? 'Today' : d === add(now(), 1) ? 'Tomorrow' : long(d)}</h3></div><div class="kc-list">${xs.map(x => row(x, d)).join('')}</div></div>`; }
+    return h || `<p class="kc-none">${q.length ? `Nothing from ${brief(S.at)} on matches "${e_(S.q.trim())}".` : 'Nothing in these weeks.'}</p>`;
+  }
+  const title = () => {
+    if (S.view === 'month') return say(S.at, {month: 'long', year: 'numeric'});
+    if (S.view === 'list') return `From ${say(S.at, {day: 'numeric', month: 'long'})}`;
+    const d = span7(), a = d[0], b = d[d.length - 1]; return a.slice(0, 7) === b.slice(0, 7) ? `${+a.slice(8)} to ${say(b, {day: 'numeric', month: 'short', year: 'numeric'})}` : `${brief(a)} to ${say(b, {day: 'numeric', month: 'short', year: 'numeric'})}`;
+  };
+  function foot(){
+    const L = H.data.live || [], bad = L.filter(f => f.error), t = L.map(f => f.checked).filter(Boolean).sort()[0], from = H.data.synced ? brief(H.data.synced.slice(0, 10)) : '';
+    let h = '';
+    const edge = S.view === 'week' ? span7()[0] : S.at;
+    if (H.data.to && (edge > H.data.to || edge < H.data.from)) h += `<p class="kc-foot">StudyHub holds Google events from ${brief(H.data.from)} to ${say(H.data.to, {day: 'numeric', month: 'short', year: 'numeric'})}. ${H.ext(site(), 'See these dates in Google Calendar')}</p>`;
+    if (L.length) h += `<p class="kc-foot">${bad.length ? `<span class="bad">${bad.map(f => `${e_(f.name)}: ${e_(f.error)}`).join(' ')}</span> ` : ''}${H.pull ? `Read from Google Calendar${t ? ` at ${clock(mins(t))}` : ''}. <button data-k="pull">Check now</button>` : `From Google Calendar, through your laptop.`}</p>`;
+    else if (!H.link) h += `<p class="kc-foot">Google events are from the last sync${from ? `, ${from}` : ''}. To keep them up to date by themselves, open Calendar in StudyHub on your laptop and link Google Calendar once.</p>`;
+    else if (H.full) h += `<p class="kc-foot">Google events were copied in${from ? ` on ${from}` : ''}. <button data-k="full">Link Google Calendar</button> to keep them up to date.</p>`;
+    if (H.link && !H.full) h += `<details class="kc-set"${L.length ? '' : ' open'}><summary>${L.length ? 'Linked calendars' : 'Keep this up to date with Google Calendar'}</summary>
+      ${L.map(f => `<div class="has"><span><b>${e_(f.name)}</b></span><button data-k="unlink" data-id="${e_(f.id)}">Remove</button></div>`).join('')}
+      ${L.length ? '' : `<p>The events here were copied in${from ? ` on ${from}` : ''}. Link Google Calendar once and StudyHub reads it itself, every 5 minutes while it's open.</p>`}
+      <ol><li>${H.ext(`https://calendar.google.com/calendar/r/settings${account() && !L.some(f => f.cal === account()) ? '/calendar/' + btoa(account()).replace(/=+$/, '') : ''}?${au()}`, 'Open your calendar\'s settings')}${L.length ? ' and pick another calendar on the left' : ''}.</li><li>Scroll down to <b>Integrate calendar</b> and copy <b>Secret address in iCal format</b>.</li><li>Paste it here.</li></ol>
+      <form data-k="link"><input type="password" name="url" autocomplete="off" spellcheck="false" placeholder="https://calendar.google.com/calendar/ical/" aria-label="Secret address in iCal format"><button class="kb go">Link</button></form>
+      <p class="bad" role="alert" hidden></p><p>The address can only read this calendar. StudyHub keeps it encrypted on this laptop. Resetting it in Google Calendar cuts the link.</p></details>`;
+    return h;
+  }
+  function draw(dir = 0){
+    if (!el?.isConnected) return;
+    narrow = el.clientWidth < 640;
+    const open = X.querySelector('.kc-set')?.open, had = document.activeElement?.dataset?.k === 'day' && X.contains(document.activeElement), typed = X.querySelector('.kc-set input')?.value;
+    X.innerHTML = `<div class="kc-bar"><button class="kb" data-k="today">Today</button><div class="kc-ar"><button data-k="prev" aria-label="Earlier">‹</button><button data-k="next" aria-label="Later">›</button></div><h2 aria-live="polite">${title()}</h2>
+      <div class="kc-views" role="group" aria-label="View">${[['month', 'Month'], ['week', narrow ? '3 days' : 'Week'], ['list', 'List']].map(([k, n]) => `<button data-k="view" data-v="${k}" aria-pressed="${S.view === k}">${n}</button>`).join('')}</div><button class="kb go" data-k="new" data-day="${S.at < now() ? now() : S.at}">New event</button></div>
+      <div class="kc-sub">${LAYERS.map(([k, n]) => `<button class="kc-lay c-${k}" data-k="layer" data-v="${k}" aria-pressed="${!S.off.includes(k)}"><i></i>${n}</button>`).join('')}<span class="r">${H.full ? '<button data-k="full">Full calendar</button>' : ''}${H.ext(site(), 'Google Calendar')}</span></div>
+      <div class="kc-body">${S.view === 'month' ? month() : S.view === 'week' ? weekHtml() : `<input type="search" class="kc-q" placeholder="Find an event, course or place" aria-label="Find an event" value="${e_(S.q)}"><div class="kc-res">${listRows()}</div>`}</div>${foot()}`;
+    const g = X.querySelector('.kc-scroll'); if (g) g.scrollTop = S.sc ?? Math.max(0, (span7().includes(now()) ? nowMin() / 60 - 1.5 : 7.5) * HOUR);
+    const d = X.querySelector('.kc-set'); if (d && open != null && (H.data.live?.length || !open)) d.open = open; if (typed && d) d.querySelector('input').value = typed;
+    if (had) X.querySelector('.kc-day[tabindex="0"]')?.focus({preventScroll: true});
+    if (dir && !matchMedia('(prefers-reduced-motion:reduce)').matches) X.querySelector('.kc-month,.kc-grid')?.animate([{transform: `translateX(${dir * 28}px)`, opacity: .3}, {transform: 'none', opacity: 1}], {duration: 260, easing: 'cubic-bezier(.32,.72,0,1)'});
+  }
+  const save = () => H.keep?.set(H.key, {view: S.view, off: S.off});
+  function go(n){
+    const d = D(S.at);
+    if (S.view === 'month') { const day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + n); const m = iso(d); S.at = m.slice(0, 7) === now().slice(0, 7) ? now() : m.slice(0, 8) + p2(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())); }
+    else S.at = add(S.at, n * (S.view === 'week' && narrow ? 3 : 7));
+    draw(n);
+  }
+
+  /* --- one event, and a new one --- */
+  function show(html, label){
+    dlg?.remove(); dlg = document.createElement('dialog'); dlg.className = 'kc-dlg'; dlg.setAttribute('aria-label', label); dlg.innerHTML = `<div class="in">${html}</div>`;
+    document.body.append(dlg); const from = document.activeElement?.dataset?.id;
+    const me = dlg;
+    me.addEventListener('click', e => { if (e.target === me || e.target.closest('[data-x]')) me.close(); });
+    me.addEventListener('close', () => { me.remove(); if (dlg !== me) return; dlg = null; if (from) X.querySelector(`[data-id="${CSS.escape(from)}"]`)?.focus({preventScroll: true}); });
+    dlg.showModal();
+  }
+  const X_ = '<button data-x aria-label="Close">×</button>';
+  function open(id){
+    const i = items().find(x => x.id === id); if (!i) return;
+    const p = parts(i), url = i.join || (i.where || '').match(/https:\/\/\S+/)?.[0], b = [];
+    const when = p.a === p.b ? `${long(p.a)}${p.all ? '' : `, ${p.open ? clock(p.s) : range(p.s, p.e)}`}` : `${brief(p.a)}${p.all ? '' : ` ${clock(p.s)}`} to ${brief(p.b)}${p.all ? '' : ` ${clock(p.e)}`}`;
+    if (url) b.push(H.ext(url, 'Join', 'kb go'));
+    if (i.src === 'google') b.push(H.ext(i.eid ? `https://calendar.google.com/calendar/event?eid=${i.eid}&authuser=${encodeURIComponent(i.account || '')}` : site(), 'Open in Google Calendar', url ? 'kb' : 'kb go'));
+    else if (p.a >= now() && !i.in_google) b.push(H.ext(draft({title: i.title, date: p.a, s: p.all ? null : p.s, e: p.all ? null : p.e, where: i.where ? `Room ${i.where}` : ''}), 'Add to Google Calendar', 'kb go'));
+    const acts = H.links?.(i) || [], more = acts.map(([n, u], k) => typeof u === 'function' ? `<button class="kb" data-act="${k}">${e_(n)}</button>` : H.ext(u, e_(n), 'kb'));
+    show(`<div class="top"><h2>${e_(name(i))}</h2>${X_}</div><p class="w">${when}</p>${i.where && !(url && i.where.trim() === url) ? `<p>${e_(i.where)}</p>` : ''}${i.course || i.code ? `<p>${e_([i.course, i.code].filter(Boolean).join(', '))}</p>` : ''}
+      ${i.weight != null ? `<p>Worth ${i.weight}%${i.scored ? ', marks entered' : ''}</p>` : ''}<p>${i.src === 'google' ? i.cal && i.cal !== i.account ? e_((H.data.live || []).find(f => f.cal === i.cal)?.name || i.cal) : 'Google Calendar' : i.in_google ? 'Also in your Google Calendar' : i.src === 'email' ? 'From a course email' : 'From StudyHub'}</p><div class="bs">${b.join('')}${more.join('')}</div>`, name(i));
+    dlg.querySelectorAll('[data-act]').forEach(b => b.onclick = () => { dlg.close(); acts[+b.dataset.act][1](); });
+  }
+  function fresh(day, s, e){
+    const o = {title: '', date: day, s: s ?? null, e: e ?? null, where: ''}, hm = m => m == null ? '' : `${p2(Math.floor(m % 1440 / 60))}:${p2(m % 60)}`;
+    show(`<div class="top"><h2>New event</h2>${X_}</div><input name="say" placeholder="CE F342 quiz Fri 4pm 1h @ NAB 6101" aria-label="Type the event" autocomplete="off" autocapitalize="off">
+      <p style="margin-top:6px;font-size:13.5px">Type it in one line, or fill in the boxes.</p>
+      <label>Title<input name="title"></label><div class="three"><label>Day<input name="date" type="date" value="${o.date}"></label><label>From<input name="s" type="time" value="${hm(o.s)}"></label><label>To<input name="e" type="time" value="${hm(o.e)}"></label></div><label>Place<input name="where"></label>
+      <p class="clash" hidden></p><div class="bs"><span class="slot"></span></div><p style="margin-top:10px;font-size:13.5px">Google Calendar opens with this filled in. Press Save there.${!H.data.live?.length ? '' : H.pull ? ' It shows up here within 5 minutes.' : ' It shows up here once your laptop has read it.'}</p>`, 'New event');
+    const f = n => dlg.querySelector(`[name=${n}]`), v = t => t ? +t.slice(0, 2) * 60 + +t.slice(3) : null;
+    const paint = () => {
+      o.title = f('title').value.trim(); o.date = f('date').value || day; o.s = v(f('s').value); o.e = v(f('e').value); o.where = f('where').value.trim();
+      if (o.s != null) { if (o.e == null) o.e = o.s + 60; else if (o.e <= o.s) o.e += 1440; }
+      const hit = o.s == null ? [] : on(o.date, items()).filter(x => !x.all && x.s < o.e && o.s < x.e), c = dlg.querySelector('.clash');
+      c.hidden = !hit.length; c.textContent = hit.length ? `Overlaps ${hit.slice(0, 2).map(x => `${name(x.i)} (${x.open ? clock(x.s) : range(x.s, x.e)})`).join(' and ')}${hit.length > 2 ? ` and ${hit.length - 2} more` : ''}.` : '';
+      dlg.querySelector('.slot').innerHTML = H.ext(draft(o), 'Continue in Google Calendar', 'kb go');
+    };
+    dlg.addEventListener('input', ev => {
+      if (ev.target.name === 'say') { const r = parse(ev.target.value); f('title').value = r.title; f('date').value = r.date || day; f('s').value = hm(r.s ?? s); f('e').value = hm(r.s != null ? r.e : e); f('where').value = r.where; }
+      paint();
+    });
+    dlg.addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.matches('input')) { ev.preventDefault(); dlg.querySelector('.slot a').click(); } });
+    dlg.addEventListener('click', ev => { if (ev.target.closest('.slot a')) { looked = 0; setTimeout(() => dlg?.close(), 300); } });
+    paint(); f('say').focus();
+  }
+
+  /* --- keeping it current --- */
+  async function pull(force){
+    if (!H?.pull || !H.data.live?.length || (!force && Date.now() - looked < 20000)) return;
+    looked = Date.now(); const h = H, d = await h.pull().catch(() => null);
+    if (d && h === H) { H.data = d; if (!busy()) draw(); }
+  }
+  const busy = () => !!dlg || (X?.contains(document.activeElement) && /INPUT/.test(document.activeElement.tagName));
+  const visible = () => el?.isConnected && X.offsetParent !== null;
+  const DO = {
+    today: () => { const d = Math.sign(diff(S.at, now())); S.at = now(); S.sc = null; draw(d); }, prev: () => go(-1), next: () => go(1),
+    view: b => { S.view = b.dataset.v; save(); draw(); }, layer: b => { const k = b.dataset.v; S.off = S.off.includes(k) ? S.off.filter(x => x !== k) : [...S.off, k]; save(); draw(); },
+    day: b => { const same = S.at.slice(0, 7) === b.dataset.day.slice(0, 7), d = Math.sign(diff(S.at, b.dataset.day)); S.at = b.dataset.day; draw(same ? 0 : d); }, open: b => open(b.dataset.id),
+    new: b => fresh(b.dataset.day, b.dataset.s && +b.dataset.s, b.dataset.e && +b.dataset.e),
+    slot: (b, e) => { const m = Math.max(0, Math.min(1410, Math.floor((e.clientY - b.getBoundingClientRect().top) / HOUR * 2) * 30)); fresh(b.dataset.day, m, m + 60); },
+    full: () => H.full(),
+    pull: async b => { b.textContent = 'Checking'; b.disabled = true; looked = 0; await pull(true); draw(); }, unlink: async b => { if (confirm('Stop reading this calendar? Its events stay here as they are now.')) { H.data = await H.unlink(b.dataset.id); draw(); } },
+  };
+  function keys(e){
+    if (!visible() || dlg || document.querySelector('dialog[open]') || e.metaKey || e.ctrlKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName || '')) return;
+    const k = e.key, day = document.activeElement?.dataset?.k === 'day', step = {ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7}[k];
+    if (day && step) { const d = S.at; S.at = add(S.at, step); draw(d.slice(0, 7) === S.at.slice(0, 7) ? 0 : Math.sign(step)); }
+    else if (day && k === 'Enter') X.querySelector('.kc-panel .kc-row')?.focus();
+    else if (k === 'ArrowLeft' || k === 'ArrowRight') go(k === 'ArrowLeft' ? -1 : 1);
+    else if (k === 't') DO.today(); else if (k === 'n') fresh(S.at < now() ? now() : S.at);
+    else if ('mwl'.includes(k) && k.length === 1) { S.view = {m: 'month', w: 'week', l: 'list'}[k]; save(); draw(); }
+    else return;
+    e.preventDefault(); e.stopPropagation();
+  }
+  let sx = null;
+  function once(){
+    if (once.done) return; once.done = true;
+    const st = document.createElement('style'); st.textContent = CSS; document.head.append(st);
+    document.addEventListener('keydown', keys, true);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && visible()) { if (!busy()) draw(); pull(); } });
+    window.addEventListener('focus', () => { if (visible()) pull(); });
+    timer = setInterval(() => { if (document.hidden || !visible() || busy()) return; const l = X.querySelector('.kc-now'); if (l) l.style.top = nowMin() / 60 * HOUR + 'px'; else if (S.view !== 'week' && !X.contains(document.activeElement)) draw(); }, 60000);
+  }
+  function mount(node, host){
+    once(); const scope = host.scope || 'all', other = !H || H.scope !== scope; H = {...host, scope, key: scope === 'all' ? 'cal' : 'cal.' + scope};   // each remembers its own view
+    if (other) Object.assign(S, {view: 'month', off: scope === 'all' ? [] : LAYERS.map(l => l[0]).filter(l => l !== scope), q: ''}, H.keep?.get(H.key, {}));
+    if (S.want) { S.view = S.want; S.want = null; }
+    if (el !== node || !X?.isConnected) {
+      el = node; el.innerHTML = '<div class="kc"></div>'; X = el.firstChild;
+      X.addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (!b || b.tagName === 'FORM' || !DO[b.dataset.k]) return; DO[b.dataset.k](b, e); });
+      X.addEventListener('scroll', e => { if (e.target.classList?.contains('kc-scroll')) S.sc = e.target.scrollTop; }, true);
+      X.addEventListener('input', e => { if (e.target.classList.contains('kc-q')) { S.q = e.target.value; X.querySelector('.kc-res').innerHTML = listRows(); } });
+      X.addEventListener('submit', async e => {
+        e.preventDefault(); const f = e.target, b = f.querySelector('button'), say = X.querySelector('.kc-set .bad'); say.hidden = true; b.disabled = true; b.textContent = 'Linking';
+        try { H.data = await H.link(f.url.value.trim()); f.url.value = ''; document.activeElement?.blur(); draw(); } catch (x) { say.hidden = false; say.textContent = x.message; b.disabled = false; b.textContent = 'Link'; }
+      });
+      X.addEventListener('touchstart', e => { sx = e.touches.length === 1 && e.target.closest('.kc-month,.kc-grid') && e.touches[0].clientX > 24 ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, {passive: true});
+      X.addEventListener('touchend', e => { if (!sx) return; const t = e.changedTouches[0], dx = t.clientX - sx[0], dy = t.clientY - sx[1]; sx = null; if (Math.abs(dx) > 60 && Math.abs(dy) < 50) go(dx < 0 ? 1 : -1); }, {passive: true});
+      watch?.disconnect(); watch = new ResizeObserver(() => { if ((el.clientWidth < 640) !== narrow && el.clientWidth) draw(); }); watch.observe(el);
+    }
+    if (busy() && X.firstChild) return;   // typing or reading an event: the next draw shows it
+    draw(); pull();
+  }
+  function next(data){   // "After class: Number Properties 1, 2:15 PM", for the home screen
+    const t = now(), at = `${t}T${p2(Math.floor(nowMin() / 60))}:${p2(nowMin() % 60)}`, i = (data?.items || []).find(i => !i.all_day && i.start.slice(0, 16) >= at && !(i.in_google && i.src !== 'google'));
+    if (!i) return ''; const d = i.start.slice(0, 10);
+    return `${name(i)}, ${d === t ? '' : d === add(t, 1) ? 'tomorrow ' : `${say(d, {weekday: 'short', day: 'numeric', month: 'short'})}, `}${clock(mins(i.start))}`;
+  }
+  return {mount, parse, next, open: day => { S.at = day; S.view = S.want = 'month'; }};
+})();
+if (typeof module !== 'undefined') module.exports = CAL;
+
+</script>
+<script>
 /* StudyHub for iPad. Everything it shows and saves is on the iPad (core.js); core.js also syncs with the laptop. */
 'use strict';
 const $ = (s, el = document) => el.querySelector(s), $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const ICONS = {
   today: '<rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M8.5 3v4M15.5 3v4"/>',
+  calendar: '<rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M8.5 3v4M15.5 3v4"/><path d="M8.5 13.5h.1M12 13.5h.1M15.5 13.5h.1M8.5 16.700h.1M12 16.700h.1" stroke-width="2.400"/>',
   plan: '<path d="M10 6h10M10 12h10M10 18h10M4 6l1.2 1.2L7.4 5M4 12l1.2 1.2L7.4 11M4 18l1.2 1.2L7.4 17"/>',
   questions: '<circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.6a2.5 2.5 0 1 1 3.4 2.6c-.7.3-1 .8-1 1.6M12 16.6v.1"/>',
   homework: '<path d="M5 18.5V5.5A2.5 2.5 0 0 1 7.5 3H19v13H7.5a2.500 2.500 0 0 0 0 5H19v-5"/>',
@@ -840,12 +1236,15 @@ const SHEET = '/api/gmat/sheet', COURSES = '/api/courses', LOG = '/api/gmat';
 /* ---------- pages ---------- */
 const PAGES = {
   'today': {name: 'Today', icon: 'today', area: 'today', urls: [SHEET, '/api/today', COURSES, '/api/history', '/api/cgpa', '/api/predict/basis', '/api/calendar?days=14', '/api/mail?limit=30', '/api/accounts'], html: todayHtml},
+  'calendar': {name: 'Calendar', icon: 'calendar', area: 'today', urls: ['/api/cal', SHEET, '/api/accounts', COURSES], html: () => '<div id="cal"></div>', after: calAfter},
   'gmat/plan': {name: 'Plan', icon: 'plan', area: 'gmat', urls: [SHEET], html: planHtml, after: planAfter},
+  'gmat/calendar': {name: 'Calendar', title: 'GMAT calendar', icon: 'calendar', area: 'gmat', urls: ['/api/cal', SHEET, '/api/accounts', COURSES], html: () => '<div id="cal"></div>', after: calAfter},
   'gmat/questions': {name: 'Questions', icon: 'questions', area: 'gmat', urls: [SHEET], html: qHtml, after: qAfter},
   'gmat/homework': {name: 'Homework', icon: 'homework', area: 'gmat', urls: [SHEET], html: hwHtml},
   'gmat/mocks': {name: 'Mocks', icon: 'mocks', area: 'gmat', urls: [SHEET, LOG], html: mocksHtml},
   'gmat/errors': {name: 'Error log', icon: 'errors', area: 'gmat', urls: [LOG], html: errorsHtml},
   'bits/courses': {name: 'Courses', title: 'This semester', icon: 'courses', area: 'bits', urls: [COURSES, '/api/predict/basis', '/api/accounts'], more: courseUrls, html: coursesHtml},
+  'bits/calendar': {name: 'Calendar', title: 'BITS calendar', icon: 'calendar', area: 'bits', urls: ['/api/cal', SHEET, '/api/accounts', COURSES], html: () => '<div id="cal"></div>', after: calAfter},
   'bits/grades': {name: 'Grades', icon: 'grades', area: 'bits', urls: ['/api/history', '/api/cgpa', '/api/predict/basis', COURSES], html: gradesHtml},
   'bits/cgpa': {name: 'CGPA', title: 'CGPA calculator', icon: 'cgpa', area: 'bits', urls: ['/api/history', COURSES], html: calcHtml, after: calcOut},
   'bits/papers': {name: 'Papers', title: 'Past papers', icon: 'papers', area: 'bits', urls: [COURSES], more: courseUrls, html: papersHtml, after: papersAfter},
@@ -915,7 +1314,7 @@ function drawNav(){
   const s = mem(SHEET), left = s ? s.plan.filter(p => p.week === s.week && !p.done).length : '', due = mem(LOG)?.summary.due.length || '';
   const link = k => { const p = PAGES[k], n = k === 'gmat/plan' ? left : k === 'gmat/errors' ? due : '';
     return `<a class="nav ${p.area === 'bits' ? 'b' : ''}" href="#/${k}" ${k === cur.key ? 'aria-current="page"' : ''}>${ic(p.icon)}${esc(p.name)}${n ? `<span class="n" aria-label="${n} to do">${n}</span>` : ''}</a>`; };
-  const h = `<div class="name">StudyHub</div>${link('today')}<div class="hd">GMAT</div>${ORDER.filter(k => k.startsWith('gmat')).map(link).join('')}
+  const h = `<div class="name">StudyHub</div>${link('today')}${link('calendar')}<div class="hd">GMAT</div>${ORDER.filter(k => k.startsWith('gmat')).map(link).join('')}
     <div class="hd">BITS</div>${ORDER.filter(k => k.startsWith('bits')).map(link).join('')}<div class="foot"><button data-do="status"></button></div>`;
   const side = $('#side'), top = side.scrollTop;
   if (side.dataset.h !== h) { side.innerHTML = h; side.dataset.h = h; side.scrollTop = top; }
@@ -1037,11 +1436,24 @@ function todayHtml(){
   h += t.upcoming.length ? `<div class="grp">${t.upcoming.map(x => evalRow(x)).join('')}</div>` : `<p class="gf" style="padding-top:0">${bare.length ? `No evaluation dates yet. Read the handouts for your ${bare.length} courses on the laptop and every quiz, midsem and compre shows up here.` : 'Nothing dated yet.'}</p>`;
   h += `<div class="figs" style="margin-top:14px"><div><span class="sub">CGPA</span><b>${c.actual?.toFixed(2) ?? '–'}</b><span class="sub">${c.actual_units} units graded</span></div><div><span class="sub">Projected</span><b>${projected()?.toFixed(2) ?? '–'}</b><span class="sub">with expected grades</span></div></div></div><div>`;
   const ev = (mem('/api/calendar?days=14') || []).filter(e => (e.end || e.start).slice(0, 16) >= (e.all_day ? today() : localIso())), days = [...new Set(ev.map(e => e.start.slice(0, 10)))].slice(0, 4);
-  h += `<div class="gh"><h2>Calendar</h2></div>`;
+  h += `<div class="gh"><h2>Calendar</h2><a class="end lnk" href="#/calendar">Open calendar</a></div>`;
   h += days.length ? days.map((d, i) => `<div class="gh sm" ${i ? '' : 'style="padding-top:0"'}><h2>${daysTo(d) === 0 ? 'Today' : daysTo(d) === 1 ? 'Tomorrow' : fmtLong(d)}</h2></div><div class="grp">${ev.filter(e => e.start.startsWith(d)).map(calRow).join('')}</div>`).join('') : `<p class="empty">Nothing in the next two weeks.</p>`;
   const mail = (mem('/api/mail?limit=30') || []).filter(m => m.kind !== 'other').slice(0, 5);
   if (mail.length) h += `<div class="gh"><h2>From course emails</h2></div><div class="grp">${mail.map(mailRow).join('')}</div>`;
   return h + `</div></div>`;
+}
+/* ---------- Calendar: cal.js draws it, the same as on the laptop ---------- */
+function calAfter(args){
+  const day = args?.[0]; if (/^\d{4}-\d\d-\d\d$/.test(day || '') && calAfter.day !== day) CAL.open(day);
+  calAfter.day = day;
+  const scope = cur.key.includes('/') ? cur.key.split('/')[0] : 'all';   // the calendars under GMAT and BITS start with only their own events
+  CAL.mount($('#cal'), {data: mem('/api/cal'), ext, keep, links: calLinks, scope, full: scope === 'all' ? null : () => go('calendar')});
+}
+function calLinks(i){
+  const s = mem(SHEET), c = i.code && mem(COURSES).find(c => c.code === i.code), day = i.start.slice(0, 10), w = i.layer === 'gmat' && Object.entries(s?.weeks || {}).find(([, w]) => w.start <= day && day <= w.end);
+  const who = i.account || mem('/api/accounts')?.mail;
+  return [/^GMAT Class/i.test(i.title) && s?.pages?.live && ['Live class', s.pages.live], w && ['Week plan', () => go('gmat/plan/' + wkSlug(w[0]))], i.kind === 'mock' && ['Mocks', () => go('gmat/mocks')],
+    i.msg_id && who && ['Open email', `https://mail.google.com/mail/?authuser=${encodeURIComponent(who)}#all/${i.msg_id.split(':')[0]}`], c?.classroom && ['Classroom', c.classroom], i.code && ['Past papers', () => go('bits/papers/' + encodeURIComponent(i.code))]].filter(Boolean);
 }
 const navRow = (path, t, v) => `<a class="row" href="#/${path}" data-row data-id="nav-${path}"><span class="x t">${esc(t)}</span><span class="v sub">${esc(v || '')}</span>${CHEV}</a>`;
 const EV = [[/^GMAT PRE HW\W+/, 'Before class: '], [/^GMAT POST HW\W+/, 'After class: '], [/^GMAT IMS Recording\W+/, 'Recording: '], [/^GMAT IMS Study\W+/, 'Study: '], [/^GMAT Class\W+/, 'Class: ']];
@@ -1478,6 +1890,7 @@ function findRun(q){
   if (k.length > 1) {
     const rank = c => c.status === 'current' ? 0 : c.status === 'done' ? 1 : 2;
     add('Courses', (mem(COURSES) || []).filter(c => has(`${c.code} ${c.title}`) || (c.aliases || []).some(a => slug(a) === k || (k.length > 2 && slug(a).startsWith(k)))).sort((a, b) => rank(a) - rank(b)).slice(0, 6).map(c => row(rank(c) ? '#/bits/papers/' + encodeURIComponent(c.code) : '#/bits/courses', c.title || c.code, `${c.code}${rank(c) ? ', papers' : ''}`)));
+    add('Calendar', (mem('/api/cal')?.items || []).filter(i => i.start.slice(0, 10) >= today() && has(`${i.title} ${i.code || ''} ${i.course || ''}`)).slice(0, 5).map(i => row('#/calendar/' + i.start.slice(0, 10), evTitle(i.title), fmt(i.start.slice(0, 10)))));
     add('Papers', [row('#/bits/papers/' + qs, `Find papers for "${q.trim()}"`)]);
     add('Links', linkGroups().flatMap(g => g[1]).filter(l => has(l[0])).slice(0, 4).map(l => row(l[1], l[0], l[2], true)));
   }
@@ -1485,6 +1898,7 @@ function findRun(q){
 }
 const KEYS = [['Everywhere', [['⌘ 1 to 9', 'Go to a section'], ['⌘ F', 'Search'], ['⌃ ⌘ S', 'Show or hide the sidebar'], ['⌘ Z', 'Undo the last tick'], ['⌘ R', 'Sync'], ['esc', 'Close'], ['?', 'This list']]],
   ['Tasks and lists', [['↑ ↓', 'Move'], ['space', 'Tick or untick'], ['return', 'Open it'], ['L', 'Add its link'], ['M', 'More'], ['← →', 'Week before or after']]],
+  ['Calendar', [['← →', 'Earlier or later'], ['T', 'Today'], ['M W L', 'Month, week or list'], ['N', 'New event']]],
   ['Questions', [['A to E', 'Answer'], ['← →', 'Previous or next'], ['P', 'Pause the timer'], ['U', 'Next unanswered'], ['N', 'Write a note'], ['M', 'Mastered']]]];
 function showKeys(on){
   const k = $('#keys'); if (on === !k.hidden) return;
@@ -1496,7 +1910,7 @@ function toggleSide(){ if (innerWidth > 999) keep.set('noside', document.body.cl
 
 /* ---------- commands: the native menu bar, the keyboard and the page all come through here ---------- */
 const rowNow = () => { const f = document.activeElement?.closest?.('.task'); if (f) return f; const r = $('#view .task:not(.done)') || $('#view .task'); r?.focus({preventScroll: true}); r?.scrollIntoView({block: 'nearest'}); return r; };
-const NAV = {today: 'today', plan: 'gmat/plan', questions: 'gmat/questions', homework: 'gmat/homework', mocks: 'gmat/mocks', errors: 'gmat/errors', courses: 'bits/courses', grades: 'bits/grades', cgpa: 'bits/cgpa', papers: 'bits/papers', links: 'bits/links', batch: 'bits/batch'};
+const NAV = {today: 'today', calendar: 'calendar', plan: 'gmat/plan', questions: 'gmat/questions', homework: 'gmat/homework', mocks: 'gmat/mocks', errors: 'gmat/errors', courses: 'bits/courses', grades: 'bits/grades', cgpa: 'bits/cgpa', papers: 'bits/papers', links: 'bits/links', batch: 'bits/batch'};
 const NUMKEYS = ['today', 'plan', 'questions', 'homework', 'mocks', 'errors', 'courses', 'grades', 'papers'];   // Cmd+1 to 9, the same as the native menu
 function step(d){
   if (cur.key === 'gmat/questions') return qStep(d);
@@ -1653,7 +2067,7 @@ document.addEventListener('keydown', e => { if (e.metaKey && e.key.toLowerCase()
 window.addEventListener('hashchange', route);
 if (keep.get('noside', false)) document.body.classList.add('noside');
 SH.init({onState: drawStatus, onChange: async () => { await refresh(); await load(SHEET).catch(() => {}); await load(LOG).catch(() => {}); drawNav(); }});
-route().then(async () => { for (const u of [SHEET, COURSES, LOG, '/api/accounts']) if (!mem(u)) await load(u).catch(() => {}); drawNav(); });   // search and the counts use these
+route().then(async () => { for (const u of [SHEET, COURSES, LOG, '/api/accounts', '/api/cal']) if (!mem(u)) await load(u).catch(() => {}); drawNav(); });   // search and the counts use these
 
 </script>
 <script>
