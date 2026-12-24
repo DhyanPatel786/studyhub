@@ -8,11 +8,42 @@
 <meta name="format-detection" content="telephone=no">
 <meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme:light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme:dark)">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-UBI8np56pzJ8K1CRWlFveKhub1NWJsw/FjZf00SA/Qg=' 'sha256-Gk0AoDmBltMDdXpvuIEP/40csdlquMcez6CVJdyHf0g=' 'sha256-mAYO6g6n0pyUbF9kggYEiwoSztnomtVJ4EfIyw6CsL0=' 'sha256-JYeBpfO713p9S6Dn4AH8xDlJLJiA3UCH5sj74Llyf+g=' 'sha256-lfzRco7wl7Id+pqqu7zOPKWlB5b27LtgpSg4Kth95cU=' 'sha256-WRVwt/sInk72Ot3m/AVbWjP1t5KrHQ9ubeVqwz6n3JU=' 'sha256-rj6mgKYBDcKZadKcm7WW2cq02EHagIJSMxPUQFh5OhY=' 'sha256-QQNhNkfoK8PQgK0Wq3oYA+rfU92ax7wwMdj6qM/4vuo=' 'sha256-RMwG+5jLLg61bifL06CU2SEvjcJo+zIBqtceI0qlRHg=' 'sha256-YmoKMY+6lLHOEbUS8KDeaCkfbEbhMl7l/MJsOSjfab4='; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-UBI8np56pzJ8K1CRWlFveKhub1NWJsw/FjZf00SA/Qg=' 'sha256-Gk0AoDmBltMDdXpvuIEP/40csdlquMcez6CVJdyHf0g=' 'sha256-s70OqN/OYEnCUY3YFCl0dIZUCLrWWXgC/J4eY2CWMy0=' 'sha256-JYeBpfO713p9S6Dn4AH8xDlJLJiA3UCH5sj74Llyf+g=' 'sha256-lfzRco7wl7Id+pqqu7zOPKWlB5b27LtgpSg4Kth95cU=' 'sha256-WRVwt/sInk72Ot3m/AVbWjP1t5KrHQ9ubeVqwz6n3JU=' 'sha256-rj6mgKYBDcKZadKcm7WW2cq02EHagIJSMxPUQFh5OhY=' 'sha256-QQNhNkfoK8PQgK0Wq3oYA+rfU92ax7wwMdj6qM/4vuo=' 'sha256-4u9VY+TI64JYOseQSghw0DtC931zrY8gLPMbHQqNTug=' 'sha256-YmoKMY+6lLHOEbUS8KDeaCkfbEbhMl7l/MJsOSjfab4='; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-180.png">
 <title>StudyHub</title>
+<style>
+/* Home, one stylesheet for both apps: three doors and a row of links. motion.js draws on the doors.
+   Colours come from whichever app it is in. */
+#home{display:grid;grid-template:minmax(0,1fr) auto/repeat(3,minmax(0,1fr));gap:16px;min-height:100vh;padding:clamp(16px,3vw,28px);overflow:clip}
+#home[hidden]{display:none}
+.door{font:inherit;border:0;border-radius:28px;cursor:pointer;color:#fff;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;gap:10px;
+  min-width:0;padding:clamp(22px,2.8vw,48px);text-align:left;position:relative;overflow:hidden;transition:transform .35s cubic-bezier(.32,.72,0,1),filter .2s}
+.door.bits{background:linear-gradient(160deg,#2A7386,#1F5E6E 60%)}.door.gmat{background:linear-gradient(160deg,#30468A,#24366B 60%)}.door.cal{background:linear-gradient(160deg,#A34A34,#7D3323 60%)}
+.door:active{transform:scale(.985)}
+.door:focus-visible{outline:4px solid #FFE680;outline-offset:-10px;border-radius:28px}
+.door .w{position:relative;font-family:var(--font-display,var(--disp));font-weight:700;font-size:clamp(44px,5.8vw,112px);line-height:.95;letter-spacing:-.04em}
+.door .d{position:relative;font-size:17px;line-height:1.47;color:rgba(255,255,255,.85);text-wrap:balance;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+/* the drawing: above the words, or beside them when the doors are stacked */
+mo-art{display:block;position:absolute;inset:clamp(22px,4vw,44px) clamp(22px,3.4vw,44px) calc(clamp(28px,5vw,56px) + clamp(44px,5.8vw,112px) + 84px)}mo-art svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+#dock{grid-column:1/-1;display:flex;flex-flow:row wrap;gap:8px;justify-content:center;padding:2px 0 4px}
+#dock>*{display:flex;align-items:center;gap:8px;padding:6px 14px 6px 6px;background:var(--surface,var(--card));border-radius:999px;color:var(--ink);font-size:14px;font-weight:500;transition:transform .25s cubic-bezier(.32,.72,0,1)}
+#dock .ic{width:28px;height:28px;border-radius:999px;background:#F5F5F7;display:grid;place-items:center;flex:none;overflow:hidden}
+#dock .ic img,#dock .ic svg{width:18px;height:18px}
+#dock .ic.mono{color:#fff;font-weight:700;font-size:13px;font-family:var(--font-display,var(--disp))}
+@media (hover:hover){.door:hover{filter:brightness(1.08)}#dock>:hover{text-decoration:none;transform:translateY(-2px)}}
+/* a window taller than it is wide, or a narrow one */
+@media (max-width:760px),(max-aspect-ratio:1/1){
+  #home{grid-template:repeat(3,minmax(136px,1fr)) auto/minmax(0,1fr)}
+  .door .w{font-size:clamp(36px,12vw,84px)}.door .d{max-width:50%}
+  mo-art{inset:18px 20px 18px 57%;overflow:hidden}
+}
+@media (min-width:761px) and (max-aspect-ratio:1/1){mo-art{inset:26px 40px 26px 52%}}
+@media (max-width:420px){.door .d{font-size:15px}}
+@media (prefers-color-scheme:dark){#dock .ic{background:#242426}.door.bits{background:linear-gradient(160deg,#246878,#173F4A 70%)}.door.gmat{background:linear-gradient(160deg,#2B3F7E,#1A2550 70%)}.door.cal{background:linear-gradient(160deg,#8A3F2C,#55241A 70%)}}
+
+</style>
 <style>
 /* StudyHub for iPad. Inset grouped lists, a sidebar that stays in landscape and slides in portrait, a tab bar in
    narrow Split View. Navy is GMAT, teal is BITS; everything else is the system's greys. */
@@ -90,6 +121,12 @@ body.noside #app{grid-template-columns:0 minmax(0,1fr)}body.noside #side{visibil
   #tabs>*{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;height:52px;font-size:11px;font-weight:500;color:var(--ink-2)}
   #tabs>[aria-current]{color:var(--tint)}
 }
+
+/* Home (home.css) fills the screen, clear of the status bar; the house button is there whenever the sidebar isn't */
+#home{position:fixed;inset:0;min-height:0;overflow:hidden auto;overscroll-behavior:none;padding:calc(var(--st) + 20px) max(24px,env(safe-area-inset-right)) calc(var(--sb) + 12px) max(24px,env(safe-area-inset-left))}
+.door{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}#dock>*{min-height:44px;-webkit-user-select:none;user-select:none}#dock .ic svg{stroke:none}#dock .ic.mono svg{width:16px;height:16px;stroke:currentColor;stroke-width:2.2}
+#dock .ic.wait{background:#C77700!important}#dock .ic.bad{background:var(--bad)!important}
+#homebtn{display:none}body.noside #homebtn{display:grid}@media (max-width:999px){#homebtn{display:grid}}@media (max-width:600px){#sidebtn{display:none}#home{gap:12px;padding-left:16px;padding-right:16px}}
 
 /* grouped lists */
 .gh{display:flex;align-items:baseline;gap:10px;padding:22px 4px 8px}
@@ -358,12 +395,19 @@ dialog form{display:contents}.dh i{width:76px}
 </style>
 </head>
 <body>
+<div id="home" hidden>
+  <button class="door bits" data-do="door" data-v="bits"><span class="w">BITS</span><span class="d" id="door-bits">Semester, grades, past papers</span></button>
+  <button class="door gmat" data-do="door" data-v="gmat"><span class="w">GMAT</span><span class="d" id="door-gmat">Plan, mocks, error log</span></button>
+  <button class="door cal" data-do="door" data-v="cal"><span class="w">Calendar</span><span class="d" id="door-cal">Classes, evaluations, your day</span></button>
+  <nav id="dock" aria-label="Quick links"></nav>
+</div>
 <div id="app">
   <nav id="side" aria-label="Sections"></nav>
   <div id="scrim"></div>
   <main>
     <header id="bar">
       <button class="ib" id="sidebtn" aria-label="Sidebar" aria-controls="side"></button>
+      <button class="ib" id="homebtn" aria-label="Home"></button>
       <span id="bartitle" aria-hidden="true"></span>
       <button id="status" hidden></button>
       <button class="ib" id="searchbtn" aria-label="Search"></button>
@@ -782,7 +826,7 @@ window.MO = (() => {
   const onScreen = r => r.width > 0 && r.bottom > -40 && r.top < innerHeight + 40, mid = r => [r.left + r.width / 2, r.top + r.height / 2];
   /* Everything that floats above the page lives in one layer that can't be tapped, and the layer goes when it's empty. */
   function layer(){ let l = document.querySelector('mo-layer'); if (!l) { l = make('mo-layer'); document.body.append(l); } return l; }
-  function fly(e){ layer().append(e); return () => { const l = e.parentNode; e.remove(); if (l?.nodeName === 'MO-LAYER' && !l.firstChild) l.remove(); }; }
+  function fly(e){ layer().append(e); for (const [x, top, left] of e._at || []) { x.scrollTop = top; x.scrollLeft = left; } return () => { const l = e.parentNode; e.remove(); if (l?.nodeName === 'MO-LAYER' && !l.firstChild) l.remove(); }; }
   let at0 = {x: 0, y: 0, t: -1e9, el: null}, picked = null;   // the last tap, and the last menu someone chose from
 
   /* ---------- what each number and bar last showed. A redraw with the same data finds the same values, so nothing moves. ---------- */
@@ -967,6 +1011,7 @@ window.MO = (() => {
     const c = el.cloneNode(true), f = frame ? frame.getBoundingClientRect() : {left: 0, top: 0, width: innerWidth, height: innerHeight}, g = make('mo-pic', `left:${f.left}px;top:${f.top}px;width:${f.width}px;height:${f.height}px`);
     const a = $$('input,select,textarea', el), b = $$('input,select,textarea', c); a.forEach((x, i) => { if (x.type === 'checkbox') b[i].checked = x.checked; else if (x.type !== 'file') b[i].value = x.value; });
     c.removeAttribute('open'); c.hidden = false; c.style.cssText += `;position:absolute;inset:auto;left:${r.left - f.left}px;top:${r.top - f.top}px;width:${r.width}px;height:${r.height}px;max-width:none;max-height:none;margin:0;transform:none;display:${getComputedStyle(el).display};flex-direction:${getComputedStyle(el).flexDirection}`;
+    const k = $$(C.scrolls, c); g._at = $$(C.scrolls, el).map((x, i) => [k[i], x.scrollTop, x.scrollLeft]).filter(s => s[1] || s[2]);   // lists stay where they were scrolled to
     g.inert = true; g.append(c); return g;
   }
   /* Something opens under a row: it unfolds, and what's below makes room. */
@@ -1331,7 +1376,7 @@ window.MO = (() => {
     const td = svg.querySelector('.td'); td.style.transformOrigin = `${td.dataset.x}px ${td.dataset.y}px`; run(td, [{transform: 'scale(0) rotate(-24deg)'}, {transform: 'none'}], {duration: 720, delay: end, easing: E.pop});
   }
 
-  /* ---------- the laptop's doors ---------- */
+  /* ---------- Home's doors, in both apps (home.css) ---------- */
   let H = null;
   function home(root){
     H = {root, doors: Object.fromEntries($$('.door', root).map(d => [[...d.classList].find(c => c !== 'door'), d])), plan: null, played: false};
@@ -1342,7 +1387,9 @@ window.MO = (() => {
         d.style.setProperty('--gx', `${(x + .5) * 100}%`); d.style.setProperty('--gy', `${(y + .5) * 100}%`); if (far) id = requestAnimationFrame(step); else { id = 0; if (!aim[0] && !aim[1]) { is = [0, 0]; d.style.transform = art.style.transform = w.style.transform = ''; } } });
       const lean = (x, y) => { aim = [x, y]; if (!id) id = requestAnimationFrame(step); };
       d.addEventListener('pointermove', guard(e => { if (!live() || e.pointerType !== 'mouse') return; const r = d.getBoundingClientRect(); lean(clamp((e.clientX - r.left) / r.width) - .5, clamp((e.clientY - r.top) / r.height) - .5); }));
-      d.addEventListener('pointerleave', guard(() => lean(0, 0)));
+      d.addEventListener('pointerdown', guard(e => { if (!live()) return; const r = d.getBoundingClientRect(); lean(clamp((e.clientX - r.left) / r.width) - .5, clamp((e.clientY - r.top) / r.height) - .5); }));   // a finger presses it in
+      for (const t of ['pointerleave', 'pointercancel']) d.addEventListener(t, guard(() => lean(0, 0)));
+      d.addEventListener('pointerup', guard(e => { if (e.pointerType !== 'mouse') lean(0, 0); }));
     }
     const dock = root.querySelector('#dock'); dock?.addEventListener('pointermove', guard(e => { if (live()) for (const i of $$('.ic', dock)) { const [x, y] = mid(i.parentElement.getBoundingClientRect()); i.style.transform = `scale(${(1 + .55 * Math.exp(-(((e.clientX - x) / 80) ** 2) - ((e.clientY - y) / 60) ** 2)).toFixed(3)})`; } }));
     dock?.addEventListener('pointerleave', guard(() => { for (const i of $$('.ic', dock)) i.style.transform = ''; }));
@@ -1351,8 +1398,8 @@ window.MO = (() => {
   function onTime(){ const t = H.root.querySelector('.mo-tower'), w = H.root.querySelector('.mo-wall'); if (t) setClock(t); if (w && w.dataset.day !== new Date().toDateString()) w.parentElement.innerHTML = wall(); }
   /* plan: [{week, done}], week: this week. Draws the staircase on the GMAT door. */
   function plan(list, week){
-    if (!H?.doors.gmat) return; const art = H.doors.gmat.querySelector('mo-art'), r = art.getBoundingClientRect(); H.plan = [list, week]; if (!r.width) return;
-    const svg = stairs(list, week, Math.round(r.width), Math.round(r.height)); if (H.svg === svg) return; const first = !H.svg; H.svg = svg; art.innerHTML = svg; if (first && live() && art.firstChild) playStairs(art.firstChild, H.t0 ? Math.max(0, H.t0 + 420 - now()) : 0);
+    if (!H?.doors.gmat) return; const art = H.doors.gmat.querySelector('mo-art'), w = art.offsetWidth; H.plan = [list, week]; if (!w) return;
+    const svg = stairs(list, week, w, art.offsetHeight); if (H.svg === svg) return; const first = !H.svg; H.svg = svg; art.innerHTML = svg; if (first && live() && art.firstChild) playStairs(art.firstChild, H.t0 ? Math.max(0, H.t0 + 420 - now()) : 0);
   }
   /* Home is on screen: the doors rise and the drawings draw themselves the first time, and fold back from a page after that. */
   function atHome(from){
@@ -1360,7 +1407,7 @@ window.MO = (() => {
     if (!live()) { H.missed = !H.played; return; }
     const ds = Object.values(H.doors), dock = $$('#dock>*', H.root);
     if (H.played) { if (from) swing(which(from), false); return; }
-    H.played = true; H.missed = false; H.t0 = now();
+    H.played = true; H.missed = false; H.t0 = now(); if (under) { const p = under; under = null; p.style.background = getComputedStyle(document.body).backgroundColor; run(p, [{opacity: 1}, {opacity: 0}], {duration: 220, easing: 'ease-in', fill: 'forwards'}, fly(p)); }
     ds.forEach((d, i) => { run(d, [{transform: `translateY(${innerHeight * .5}px) scale(.9)`, opacity: 0}, {opacity: 1, offset: .25}, {transform: 'none', opacity: 1}], {duration: 900, delay: i * 90, easing: E.snap});
       $$('.w i', d).forEach((c, j) => run(c, [{transform: 'translateY(80%) rotate(10deg)', opacity: 0}, {opacity: 1, offset: .2}, {transform: 'none', opacity: 1}], {duration: 720, delay: 360 + i * 90 + j * 60, easing: E.pop}));
       run(d.querySelector('.d'), [{opacity: 0, transform: 'translateY(14px)'}, {opacity: 1, transform: 'none'}], {duration: 500, delay: 760 + i * 90, easing: E.snap}); });
@@ -1374,16 +1421,16 @@ window.MO = (() => {
     w.append(...[...d.children].map(c => c.cloneNode(true))); w.style.background = 'none'; for (const e of $$('[id]', w)) e.removeAttribute('id'); s.append(w);
     const small = `inset(${r.top}px ${innerWidth - r.right}px ${innerHeight - r.bottom}px ${r.left}px round 28px)`, full = 'inset(0px 0px 0px 0px round 0px)', back = open ? picture(H.root) : under, drop = back && fly(back), gone = fly(s); under = null; if (back) back.style.background = getComputedStyle(document.body).backgroundColor;
     if (open) {
-      later(330, () => drop?.());
+      if (back) run(back, [{opacity: 1}, {opacity: 1}], {duration: 350}, drop);   // timed with the door itself, however busy the page is
       run(s, [{clipPath: small, opacity: 1}, {clipPath: full, opacity: 1, offset: .6}, {clipPath: full, opacity: 0}], {duration: 560, easing: 'cubic-bezier(.6,0,.2,1)', fill: 'both'}, gone);
       run(w, [{transform: 'none', opacity: 1}, {transform: 'scale(1.25)', opacity: 0}], {duration: 360, easing: E.in, fill: 'both'});
     } else {
-      later(130, () => drop?.());
+      if (back) run(back, [{opacity: 1}, {opacity: 1}], {duration: 130}, drop);
       run(s, [{clipPath: full, opacity: drop ? 0 : 1}, {clipPath: full, opacity: 1, offset: .2}, {clipPath: small, opacity: 1}], {duration: 620, easing: 'cubic-bezier(.4,0,.1,1)', fill: 'both'}, gone);
       run(w, [{transform: 'scale(1.2)', opacity: 0}, {transform: 'none', opacity: 1}], {duration: 480, delay: 110, easing: E.snap, fill: 'both'});
     }
   }
-  const fold = () => { if (H && live()) under = picture(document.querySelector('.app')); };   // before the page goes: Home closes over it
+  const fold = () => { if (H && live()) under = picture(document.querySelector(C.shell || '.app')); };   // before the page goes: Home closes over it
   const which = name => H.doors[name] || H.doors.bits, door = name => { if (H && live()) swing(which(name), true); };
 
   /* ---------- starting up, and the switch ---------- */
@@ -1427,7 +1474,7 @@ mo-w{overflow:hidden;-webkit-mask-image:linear-gradient(transparent,#000 16%,#00
 .mo-box{position:relative;isolation:isolate}mo-pill{position:absolute;z-index:-1}.mo-bare{background:none!important;box-shadow:none!important}
 mo-ghost{position:fixed;overflow:hidden;z-index:4}mo-in{position:absolute}mo-pic{position:absolute;overflow:hidden}
 html.mo .mo-wait{opacity:0}.mo-out{display:block!important;position:fixed!important;margin:0!important;pointer-events:none;z-index:0}
-html.mo #scroll{overflow-x:hidden}html.mo main{overflow-x:clip}html.mo #home{overflow:clip}
+html.mo #scroll{overflow-x:hidden}html.mo main{overflow-x:clip}
 mo-ring{position:absolute;border:3px solid;border-radius:50%}mo-sweep{position:absolute;overflow:hidden}mo-shine{width:40%;height:100%;background:linear-gradient(100deg,transparent,var(--mo-shine),transparent)}
 mo-wave{position:absolute}
 mo-shout{position:absolute;left:50%;top:15%;display:flex;transform:translate(-50%,0);white-space:pre;padding:14px 30px;border-radius:24px;overflow:hidden;background:#24366B;color:#fff;font:700 clamp(28px,4.4vw,52px)/1.15 var(--mo-disp);letter-spacing:-.02em;font-variant-numeric:tabular-nums;box-shadow:0 0 0 4px #fff,0 24px 70px rgba(0,0,0,.45)}
@@ -1449,9 +1496,8 @@ svg.mo-balls{display:block;max-width:100%;overflow:visible;fill:none;stroke:none
 .mo-balls text{fill:var(--ink-2);text-anchor:middle;font:12px var(--font);font-variant-numeric:tabular-nums}.mo-balls .g{fill:var(--ink);font:600 15px var(--mo-disp)}
 svg.mo-stairs{display:block;overflow:visible;fill:none;stroke:none}.mo-stairs .s{fill:#fff;fill-opacity:.13}.mo-stairs .s.now{fill-opacity:.3}.mo-stairs .f{fill:#fff;fill-opacity:.8}.mo-stairs .b{fill:#FFD54A}.mo-stairs .fg{stroke:#fff;stroke-width:2;stroke-opacity:.85;stroke-linejoin:round;stroke-linecap:round}
 .hero{position:relative;overflow:hidden;isolation:isolate}.hero>.mo-stairs{position:absolute;right:22px;bottom:0;z-index:-1;width:34%;max-width:300px;height:auto}.hero>.mo-stairs~.f{max-width:60%}@media (max-width:600px){.hero>.mo-stairs{display:none}.hero>.mo-stairs~.f{max-width:none}}
-.door{position:relative;overflow:hidden}.door .w{position:relative}.door .w i{font-style:normal;display:inline-block}.mo-vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.door .d{position:relative}
-.door::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;transition:opacity .25s;background:radial-gradient(520px circle at var(--gx,50%) var(--gy,50%),rgba(255,255,255,.17),transparent 70%)}html.mo .door:hover::after{opacity:1}
-mo-art{position:absolute;inset:clamp(22px,4vw,44px) clamp(22px,3.4vw,44px) calc(clamp(28px,5vw,56px) + clamp(44px,5.8vw,112px) + 84px)}@media (max-width:760px){mo-art{inset:18px 20px 18px 57%;overflow:hidden}.door .d{max-width:50%}}mo-art svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.door .w i{font-style:normal;display:inline-block}.mo-vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.door::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;transition:opacity .25s;background:radial-gradient(520px circle at var(--gx,50%) var(--gy,50%),rgba(255,255,255,.17),transparent 70%)}html.mo .door:active::after{opacity:1}@media (hover:hover){html.mo .door:hover::after{opacity:1}}
 .mo-tower{fill:none;stroke:#fff;stroke-linecap:round;stroke-linejoin:round}.mo-tower .ln{stroke-width:1.5;stroke-opacity:.62}.mo-tower .ck{stroke:#174855;stroke-width:1}.mo-tower .ck circle{fill:#fff;stroke:none}.mo-tower .hh{stroke-width:2}.mo-tower .mh{stroke-width:1.4}
 .mo-wall{fill:none;stroke:none;stroke-linecap:round}.mo-wall .ln{stroke:#fff;stroke-width:1.2;stroke-opacity:.38}.mo-wall text{fill:#fff;text-anchor:middle;font:600 15px var(--mo-disp);font-variant-numeric:tabular-nums}.mo-wall .m{text-anchor:start;font-size:24px;letter-spacing:-.01em}.mo-wall .was{fill-opacity:.5}.mo-wall .xs{stroke:#FFD9A0;stroke-width:2.2}.mo-wall .td rect{fill:#fff}.mo-wall .td text{fill:#7D3323;font-size:20px;font-weight:700}
 mo-door{position:absolute;inset:0;color:#fff}mo-door .door{display:flex;flex-direction:column;justify-content:flex-end;box-shadow:none}
@@ -3030,6 +3076,7 @@ const $ = (s, el = document) => el.querySelector(s), $$ = (s, el = document) => 
 const M = window.MO || new Proxy({}, {get: () => () => ''});   // animations (motion.js); without them every call does nothing
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const ICONS = {
+  home: '<path d="M3.500 11.500L12 4l8.500 7.500M6 9.500V20h4.500v-5.500h3V20H18V9.500"/>', sync: '<path d="M19.500 11a7.600 7.600 0 0 0-13.400-3.600L4 9.500M4 4.500v5h5M4.500 13a7.600 7.600 0 0 0 13.400 3.600l2.100-2.100M20 19.500v-5h-5"/>',
   today: '<rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M8.5 3v4M15.5 3v4"/>',
   calendar: '<rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M8.5 3v4M15.5 3v4"/><path d="M8.5 13.5h.1M12 13.5h.1M15.5 13.5h.1M8.5 16.700h.1M12 16.700h.1" stroke-width="2.400"/>',
   plan: '<path d="M10 6h10M10 12h10M10 18h10M4 6l1.2 1.2L7.4 5M4 12l1.2 1.2L7.4 11M4 18l1.2 1.2L7.4 17"/>',
@@ -3104,6 +3151,7 @@ const labPage = (v, icon, title) => ({name: LAB.VIEW_NAMES[v], ...(title && {tit
 
 /* ---------- pages ---------- */
 const PAGES = {
+  'home': {name: 'Home', icon: 'home', area: 'today', urls: ['/api/cgpa', '/api/history', COURSES, '/api/predict/basis', SHEET, '/api/cal', '/api/accounts'], html: () => '', after: homeDraw},
   'today': {name: 'Today', icon: 'today', area: 'today', urls: [SHEET, '/api/today', COURSES, '/api/history', '/api/cgpa', '/api/predict/basis', '/api/calendar?days=14', '/api/mail?limit=30', '/api/accounts'], html: todayHtml},
   'calendar': {name: 'Calendar', icon: 'calendar', area: 'today', urls: ['/api/cal', SHEET, '/api/accounts', COURSES], html: () => '<div id="cal"></div>', after: calAfter},
   'gmat/plan': {name: 'Plan', icon: 'plan', area: 'gmat', urls: [SHEET], html: planHtml, after: planAfter},
@@ -3133,11 +3181,11 @@ const go = p => { closeAll(); if (location.hash === '#/' + p) route(); else loca
 function parse(){
   const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
   for (let n = Math.min(2, parts.length); n > 0; n--) { const k = parts.slice(0, n).join('/'); if (PAGES[k]) return {key: k, args: parts.slice(n)}; }
-  return {key: parts[0] === 'gmat' ? 'gmat/plan' : parts[0] === 'bits' ? 'bits/courses' : 'today', args: []};
+  return {key: parts[0] === 'gmat' ? 'gmat/plan' : parts[0] === 'bits' ? 'bits/courses' : 'home', args: []};
 }
 async function route(){
   saveNote();
-  const next = parse(), same = next.key === cur.key, my = ++token, dir = cur.key ? ORDER.indexOf(next.key) - ORDER.indexOf(cur.key) : 0;
+  const next = parse(), same = next.key === cur.key, my = ++token, was = cur.key, home = next.key === 'home', dir = was && was !== 'home' ? ORDER.indexOf(next.key) - ORDER.indexOf(was) : 0;
   if (same && String(next.args) !== String(cur.args)) M.turn('.pad,.md>div:last-child');
   if (next.key !== 'gmat/questions') pauseQ();
   if (next.key !== 'gmat/plan') planAfter.at = null;
@@ -3145,12 +3193,15 @@ async function route(){
   const p = PAGES[cur.key];
   document.body.dataset.area = p.area;
   document.body.classList.remove('side');
-  document.title = p.name === 'Today' ? 'StudyHub' : `${p.name}, StudyHub`;
+  if (!home) { const d = behind(next.key); if (was === 'home') M.door(d); if (d !== 'cal') DOOR[d] = location.hash.slice(2); } else if (was && !same) M.fold();
+  $('#home').hidden = !home; $('#app').hidden = home;
+  document.title = ['Home', 'Today'].includes(p.name) ? 'StudyHub' : `${p.name}, StudyHub`;
   $('#title').textContent = $('#bartitle').textContent = p.title || p.name;
   drawNav();
-  if (!same) { M.go(dir, $('#view'), $('#view')); $('#scroll').scrollTop = 0; $('#view').innerHTML = ''; }
+  if (!same) { if (!home) M.go(dir, $('#view'), $('#view')); $('#scroll').scrollTop = 0; $('#view').innerHTML = ''; }
   if (cur.key === 'gmat/questions' && cur.args[0]) qOpen(+cur.args[0]);
   if (p.urls.every(mem)) draw(!same);
+  if (home && !same) { homeDraw(); M.atHome(was && behind(was)); }
   await refresh(my);
 }
 /* Read what this page needs again; redraw only if something is different. */
@@ -3185,12 +3236,38 @@ function focusPath(a){
 }
 const unstale = () => setTimeout(() => { if (stale && !busy()) draw(); }, 60);
 
+/* ---------- Home: the laptop's three doors and quick links ---------- */
+const DOOR = {bits: 'bits/courses', gmat: 'today', cal: 'calendar'};   // where a door opens: the page you were last on behind it
+const behind = k => k === 'calendar' ? 'cal' : k.startsWith('bits/') ? 'bits' : 'gmat';
+// drawn here, not fetched: this page loads nothing from other sites, and Home has to work offline
+const LOGO = {
+  Gmail: '<svg viewBox="52 42 88 66"><path fill="#4285F4" d="M58 108h14V74L52 59v43c0 3.300 2.700 6 6 6"/><path fill="#34A853" d="M120 108h14c3.300 0 6-2.700 6-6V59l-20 15"/><path fill="#FBBC04" d="M120 48v26l20-15v-8c0-7.400-8.500-11.700-14.400-7.200"/><path fill="#EA4335" d="M72 74V48l24 18 24-18v26L96 92"/><path fill="#C5221F" d="M52 51v8l20 15V48l-5.600-4.200C60.500 39.300 52 43.600 52 51"/></svg>',
+  Meet: '<svg viewBox="0 0 88 72"><path fill="#00832D" d="M49.500 36l8.500 9.800 11.500 7.300 2-17-2-16.700L57.800 26z"/><path fill="#0066DA" d="M0 51.500V66c0 3.300 2.700 6 6 6h14.500l3-11-3-9.500-10-3z"/><path fill="#E94235" d="M20.500 0L0 20.500l10.500 3 10-3 3-9.400z"/><path fill="#2684FC" d="M20.500 20.500H0v31h20.500z"/><path fill="#00AC47" d="M82.600 8.700L69.500 19.400v33.700l13.200 10.800c2 1.500 4.800.1 4.800-2.400V11c0-2.500-2.900-3.900-4.900-2.300zM49.500 36v15.500h-29V72h43c3.300 0 6-2.700 6-6V53.100z"/><path fill="#FFBA00" d="M63.500 0h-43v20.500h29V36l20-16.600V6c0-3.300-2.700-6-6-6z"/></svg>',
+  Classroom: '<svg viewBox="0 0 24 24"><rect x="1" y="2.500" width="22" height="19" rx="1.800" fill="#F6BA2C"/><rect x="3" y="4.500" width="18" height="15" fill="#23A566"/><circle cx="8" cy="11" r="1.400" fill="#8FD0AE"/><circle cx="16" cy="11" r="1.400" fill="#8FD0AE"/><path d="M5 15.300c0-1.500 1.700-2.100 3-2.100s2 .5 2 .5v1.600zM19 15.300c0-1.500-1.700-2.100-3-2.100s-2 .5-2 .5v1.600z" fill="#8FD0AE"/><circle cx="12" cy="9.800" r="1.900" fill="#fff"/><path d="M8.200 15.300c0-1.900 2.400-2.700 3.800-2.700s3.800.8 3.800 2.700z" fill="#fff"/><rect x="14" y="18" width="4.500" height="1.500" fill="#F1F1F1"/></svg>',
+  myIMS: '<svg viewBox="0 0 24 24"><rect width="24" height="24" fill="#fff"/><circle cx="12" cy="12" r="10.500" fill="#1D1D1F"/><circle cx="12" cy="12" r="8.900" fill="none" stroke="#fff" stroke-width=".8"/><text x="12" y="15.200" fill="#fff" text-anchor="middle" font-family="system-ui,sans-serif" font-weight="800" font-size="8.600" letter-spacing="-.2">IMS</text></svg>',
+  'Princeton Review': '<svg viewBox="0 0 24 24"><rect width="24" height="24" fill="#fff"/><path d="M24 9v15H9z" fill="#F7E017"/><path d="M4.500 3h7.800c3.900 0 6.200 2.100 6.200 5.500S16.200 14 12.300 14H8.700v6H4.500zm4.200 3.500v4h3c1.500 0 2.400-.7 2.400-2s-.9-2-2.400-2z" fill="#111"/></svg>',
+};
+const DOCK = [['Gmail', 'https://mail.google.com/'], ['Meet', 'https://meet.google.com/'], ['Classroom', 'https://classroom.google.com/'], ['ERP', 'https://erp.bits-pilani.ac.in/'], ['StudyDeck', 'https://studydeck.bits-sutechteam.org/'],
+  ['myIMS', 'https://myimsv3.imsindia.com/'], ['Princeton Review', 'https://secure.princetonreview.com/account/signin']];
+const letterHue = n => ['#0A7A8A', '#3A55A8', '#B2532E', '#6B4FA8', '#2F7D4A', '#A8327A'][[...n].reduce((a, c) => a + c.charCodeAt(0), 0) % 6];
+function homeDraw(){
+  const g = mem('/api/cgpa'), s = mem(SHEET), n = s?.next_class, p = g?.actual != null ? projected() : null, who = mem('/api/accounts')?.mail, say = (id, t) => { const e = $('#door-' + id); if (t && e.textContent !== t) e.textContent = t; };
+  say('bits', g?.actual != null && `CGPA ${g.actual.toFixed(2)}${p != null ? `, projected ${p.toFixed(2)}` : ''}`);
+  say('gmat', n && `${n.live ? 'On now' : 'Next class'}: ${nice(n.what)}, ${n.live ? span(n.time, n.end) : fmt(n.date)}`);
+  say('cal', CAL.next(mem('/api/cal')));
+  const h = DOCK.map(([t, u]) => ext(t === 'Gmail' && who ? `https://mail.google.com/mail/?authuser=${encodeURIComponent(who)}` : u, `${LOGO[t] ? `<span class="ic">${LOGO[t]}</span>` : `<span class="ic mono" style="background:${letterHue(t)}">${t[0]}</span>`}${t}`)).join('')
+    + `<button data-do="status"><span class="ic mono" style="background:#6E6E73">${ic('sync')}</span><span>Sync</span></button>`;
+  const d = $('#dock'); if (!d.firstChild) d.innerHTML = h;
+  else { const t = document.createElement('template'); t.innerHTML = h; $$('a', t.content).forEach((a, i) => { for (const k of ['href', 'target', 'rel']) a.hasAttribute(k) ? d.children[i].setAttribute(k, a.getAttribute(k)) : d.children[i].removeAttribute(k); }); }
+  drawStatus(); if (s) M.plan(s.plan, s.week);
+}
+
 /* ---------- sidebar, tab bar, status ---------- */
 function drawNav(){
   const s = mem(SHEET), left = s ? s.plan.filter(p => p.week === s.week && !p.done).length : '', due = mem(LOG)?.summary.due.length || '';
   const link = k => { const p = PAGES[k], n = k === 'gmat/plan' ? left : k === 'gmat/errors' ? due : '';
     return `<a class="nav ${p.area === 'bits' ? 'b' : ''}" href="#/${k}" ${k === cur.key ? 'aria-current="page"' : ''}>${ic(p.icon)}${esc(p.name)}${n ? `<span class="n" aria-label="${n} to do">${n}</span>` : ''}</a>`; };
-  const h = `<div class="name">StudyHub</div>${link('today')}${link('calendar')}<div class="hd">GMAT</div>${ORDER.filter(k => k.startsWith('gmat')).map(link).join('')}
+  const h = `<div class="name">StudyHub</div>${link('home')}${link('today')}${link('calendar')}<div class="hd">GMAT</div>${ORDER.filter(k => k.startsWith('gmat')).map(link).join('')}
     <div class="hd">BITS</div>${ORDER.filter(k => k.startsWith('bits')).map(link).join('')}<div class="foot"><button data-do="status"></button></div>`;
   const side = $('#side'), top = side.scrollTop;
   if (side.dataset.h !== h) { side.innerHTML = h; side.dataset.h = h; side.scrollTop = top; }
@@ -3210,7 +3287,8 @@ function statusText(){
 }
 function drawStatus(){
   const [c, t] = statusText(), h = `<span class="dot ${c}"></span><span>${esc(t)}</span>`;
-  const f = $('#side .foot button'); if (f) f.innerHTML = h;
+  const f = $('#side .foot button'), d = $('#dock [data-do=status]'); if (f) f.innerHTML = h;
+  if (d) { d.firstChild.className = 'ic mono ' + c; d.lastChild.textContent = c ? t : 'Sync'; }   // on Home it only speaks up when something is waiting
   const b = $('#status'); b.hidden = !SH.state.saveError && !SH.state.failed?.length && !SH.state.pending; b.innerHTML = h;
   if ($('#sheet').open && sheetOpt?.sync) $('#sheet .db').innerHTML = syncHtml();
 }
@@ -3784,7 +3862,7 @@ function findRun(q){
   }
   $('#find .rs').innerHTML = out.join('') || '<p class="empty">Nothing found.</p>';
 }
-const KEYS = [['Everywhere', [['⌘ 1 to 9', 'Go to a section'], ['⌘ F', 'Search'], ['⌃ ⌘ S', 'Show or hide the sidebar'], ['⌘ Z', 'Undo the last tick'], ['⌘ R', 'Sync'], ['esc', 'Close'], ['?', 'This list']]],
+const KEYS = [['Everywhere', [['⌘ 0', 'Home'], ['⌘ 1 to 9', 'Go to a section'], ['⌘ F', 'Search'], ['⌃ ⌘ S', 'Show or hide the sidebar'], ['⌘ Z', 'Undo the last tick'], ['⌘ R', 'Sync'], ['esc', 'Close'], ['?', 'This list']]],
   ['Tasks and lists', [['↑ ↓', 'Move'], ['space', 'Tick or untick'], ['return', 'Open it'], ['L', 'Add its link'], ['M', 'More'], ['← →', 'Week before or after']]],
   ['Calendar', [['← →', 'Earlier or later'], ['T', 'Today'], ['M W L', 'Month, week or list'], ['N', 'New event']]],
   ['Questions', [['A to E', 'Answer'], ['← →', 'Previous or next'], ['P', 'Pause the timer'], ['U', 'Next unanswered'], ['N', 'Write a note'], ['M', 'Mastered']]]];
@@ -3794,11 +3872,11 @@ function showKeys(on){
   k.hidden = !on;
 }
 const closeAll = () => { closeMenu(); showKeys(false); if ($('#find').open) $('#find').close(); closeSheet(); };
-function toggleSide(){ if (innerWidth > 999) keep.set('noside', document.body.classList.toggle('noside')); else if (document.body.classList.toggle('side')) $('#side [aria-current]')?.focus({preventScroll: true}); }
+function toggleSide(){ if ($('#app').hidden) return; if (innerWidth > 999) keep.set('noside', document.body.classList.toggle('noside')); else if (document.body.classList.toggle('side')) $('#side [aria-current]')?.focus({preventScroll: true}); }
 
 /* ---------- commands: the native menu bar, the keyboard and the page all come through here ---------- */
 const rowNow = () => { const f = document.activeElement?.closest?.('.task'); if (f) return f; const r = $('#view .task:not(.done)') || $('#view .task'); r?.focus({preventScroll: true}); r?.scrollIntoView({block: 'nearest'}); return r; };
-const NAV = {today: 'today', calendar: 'calendar', plan: 'gmat/plan', questions: 'gmat/questions', homework: 'gmat/homework', mocks: 'gmat/mocks', errors: 'gmat/errors', courses: 'bits/courses', grades: 'bits/grades', cgpa: 'bits/cgpa', papers: 'bits/papers', links: 'bits/links', batch: 'bits/batch'};
+const NAV = {home: 'home', today: 'today', calendar: 'calendar', plan: 'gmat/plan', questions: 'gmat/questions', homework: 'gmat/homework', mocks: 'gmat/mocks', errors: 'gmat/errors', courses: 'bits/courses', grades: 'bits/grades', cgpa: 'bits/cgpa', papers: 'bits/papers', links: 'bits/links', batch: 'bits/batch'};
 const NUMKEYS = ['today', 'plan', 'questions', 'homework', 'mocks', 'errors', 'courses', 'grades', 'papers'];   // Cmd+1 to 9, the same as the native menu
 function step(d){
   if (cur.key === 'gmat/questions') return qStep(d);
@@ -3823,6 +3901,7 @@ const cmd = window.StudyHubCommand;
 
 /* ---------- taps ---------- */
 const DO = {
+  door: b => go(DOOR[b.dataset.v]),
   tick: (b, id) => tick(+id, !task(id).done), expand: (b, id) => { openRow = openRow === +id ? null : +id; draw(); }, link: (b, id) => linkSheet(+id),
   more: (b, id) => { const r = b.getBoundingClientRect(); taskMenu(+id, r.left + r.width / 2, r.bottom - 6, b); },
   status: statusSheet, side: toggleSide, sync: syncNow, sheetx: closeSheet, findx: () => $('#find').close(), toast: () => { $('#toast').hidden = true; toastRun?.(); }, dropfailed: () => { SH.dropFailed(); drawStatus(); }, pickdata: () => { closeSheet(); window.StudyHubPickData?.(); },
@@ -3850,7 +3929,7 @@ document.addEventListener('click', e => {
   const a = e.target.closest('#find a'); if (a) { if (/#\/gmat\/questions\//.test(a.getAttribute('href'))) P.set = null; setTimeout(() => $('#find').open && $('#find').close()); }
   const b = e.target.closest('[data-do]'); if (b && DO[b.dataset.do]) { e.preventDefault(); DO[b.dataset.do](b, b.closest('[data-id]')?.dataset.id); }
 }, true);
-$('#sidebtn').innerHTML = ic('side'); $('#searchbtn').innerHTML = ic('search');
+$('#sidebtn').innerHTML = ic('side'); $('#homebtn').innerHTML = ic('home'); $('#homebtn').onclick = () => go('home'); $('#searchbtn').innerHTML = ic('search');
 $('#sidebtn').onclick = toggleSide; $('#searchbtn').onclick = openFind; $('#status').onclick = statusSheet;
 document.addEventListener('change', e => {
   const t = e.target;
@@ -3904,7 +3983,7 @@ $('#scroll').addEventListener('touchmove', e => { if (!pull || sw?.on) return; p
 $('#scroll').addEventListener('touchend', async () => { if (!pull) return; const d = pull.d; pull = null; if (d < 60) { $('#pull').style.height = 0; return; } $('#pull').style.height = '50px'; $('#pull').classList.add('go'); await syncNow(); $('#pull').classList.remove('go'); $('#pull').style.height = 0; });
 let ex = null, sx = null;
 // swipe in from the left edge opens the sidebar; listening on the page (no overlay), so scrolling there still works
-document.addEventListener('touchstart', e => { const t = e.touches[0]; ex = innerWidth < 1000 && innerWidth > 600 && e.touches.length === 1 && t.clientX < 24 ? [t.clientX, t.clientY] : null; }, {passive: true});
+document.addEventListener('touchstart', e => { const t = e.touches[0]; ex = !$('#app').hidden && innerWidth < 1000 && innerWidth > 600 && e.touches.length === 1 && t.clientX < 24 ? [t.clientX, t.clientY] : null; }, {passive: true});
 document.addEventListener('touchmove', e => { const t = e.touches[0]; if (ex && t.clientX - ex[0] > 36 && Math.abs(t.clientY - ex[1]) < 30) { document.body.classList.add('side'); ex = null; } }, {passive: true});
 $('#side').addEventListener('touchstart', e => { sx = [e.touches[0].clientX, e.touches[0].clientY]; }, {passive: true});
 $('#side').addEventListener('touchmove', e => { if (sx && sx[0] - e.touches[0].clientX > 50 && Math.abs(sx[1] - e.touches[0].clientY) < 40) { document.body.classList.remove('side'); sx = null; } }, {passive: true});
@@ -3927,7 +4006,7 @@ document.addEventListener('keydown', e => {
   }
   if (!$('#menu').hidden) { if (arrows) use(() => move($$('#menu [role=menuitem]'), d)); else if (e.key === 'Tab') closeMenu(true); return; }
   if (e.metaKey || e.ctrlKey) {
-    if (/^[1-9]$/.test(k) && !e.altKey && !e.shiftKey) use(() => cmd(NUMKEYS[+k - 1]));
+    if (/^[0-9]$/.test(k) && !e.altKey && !e.shiftKey) use(() => cmd(k === '0' ? 'home' : NUMKEYS[+k - 1]));
     else if (k === 'f' && !e.shiftKey) use(() => cmd('search'));
     else if (k === '\\' || (k === 's' && e.metaKey && e.ctrlKey)) use(() => cmd('sidebar'));
     else if (k === 'z' && !e.shiftKey && !typing(e)) use(() => cmd('undo'));
@@ -3954,7 +4033,7 @@ window.addEventListener('blur', () => clearTimeout(cmdT));
 document.addEventListener('keydown', e => { if (e.metaKey && e.key.toLowerCase() === 'r') { e.preventDefault(); syncNow(); } });
 
 /* ---------- start ---------- */
-M.start({page: $('#view'), frame: $('#scroll'), fixed: [$('#side')], title: $('#title'), rail: '#side>*', area: () => document.body.dataset.area, still: '#clock,#l-clock', dot: '.foot .dot', pops: [$('#menu'), $('#toast'), $('#keys')],
+M.start({page: $('#view'), home: $('#home'), shell: '#app', scrolls: '#scroll,#side,.list', frame: $('#scroll'), fixed: [$('#side')], title: $('#title'), rail: '#side>*', area: () => document.body.dataset.area, still: '#clock,#l-clock', dot: '.foot .dot', pops: [$('#menu'), $('#toast'), $('#keys')],
   num: '.figs b,.row>.v>b,.row>.big,.l-big,.l-fig b,.l-slide output b', count: '.gh .num,.nav .n,.pick .num', bar: '.prog>i,.l-bar>i', tall: '.hist i', fold: '.xtra', row: '.task', tick: '.tick i', card: '.pad', ans: '.ans button', say: '.res', spot: '.map [aria-current],.list [aria-current]',
   sum: '#cout>div:nth-child(2)>b', pick: '[data-cg]', pills: [['#side', 'a.nav[aria-current]'], ['.seg', '[aria-pressed=true]>span'], ['.md>.list', '.pick[aria-current]'], ['.kc-views,.l-seg', '[aria-pressed=true]']]});
 window.addEventListener('hashchange', route);
