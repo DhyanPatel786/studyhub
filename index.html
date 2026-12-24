@@ -8,7 +8,7 @@
 <meta name="format-detection" content="telephone=no">
 <meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme:light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme:dark)">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-UBI8np56pzJ8K1CRWlFveKhub1NWJsw/FjZf00SA/Qg=' 'sha256-Gk0AoDmBltMDdXpvuIEP/40csdlquMcez6CVJdyHf0g=' 'sha256-s70OqN/OYEnCUY3YFCl0dIZUCLrWWXgC/J4eY2CWMy0=' 'sha256-JYeBpfO713p9S6Dn4AH8xDlJLJiA3UCH5sj74Llyf+g=' 'sha256-lfzRco7wl7Id+pqqu7zOPKWlB5b27LtgpSg4Kth95cU=' 'sha256-WRVwt/sInk72Ot3m/AVbWjP1t5KrHQ9ubeVqwz6n3JU=' 'sha256-rj6mgKYBDcKZadKcm7WW2cq02EHagIJSMxPUQFh5OhY=' 'sha256-QQNhNkfoK8PQgK0Wq3oYA+rfU92ax7wwMdj6qM/4vuo=' 'sha256-4u9VY+TI64JYOseQSghw0DtC931zrY8gLPMbHQqNTug=' 'sha256-YmoKMY+6lLHOEbUS8KDeaCkfbEbhMl7l/MJsOSjfab4='; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-UBI8np56pzJ8K1CRWlFveKhub1NWJsw/FjZf00SA/Qg=' 'sha256-Gk0AoDmBltMDdXpvuIEP/40csdlquMcez6CVJdyHf0g=' 'sha256-s70OqN/OYEnCUY3YFCl0dIZUCLrWWXgC/J4eY2CWMy0=' 'sha256-JYeBpfO713p9S6Dn4AH8xDlJLJiA3UCH5sj74Llyf+g=' 'sha256-lfzRco7wl7Id+pqqu7zOPKWlB5b27LtgpSg4Kth95cU=' 'sha256-WRVwt/sInk72Ot3m/AVbWjP1t5KrHQ9ubeVqwz6n3JU=' 'sha256-rj6mgKYBDcKZadKcm7WW2cq02EHagIJSMxPUQFh5OhY=' 'sha256-QDgAHRDoDW1nydkU9c9C4+VUblHYvqc0UR57OaVAFI4=' 'sha256-ZDMW4Q+XJiyf/yum00HEOXIGw9RLJOOgMfioAWzwZhM=' 'sha256-YmoKMY+6lLHOEbUS8KDeaCkfbEbhMl7l/MJsOSjfab4='; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-180.png">
@@ -254,7 +254,7 @@ label.row{cursor:pointer}
 .hist i{flex:1;background:var(--fill-2);min-height:2px}.hist i.me{background:var(--tint)}
 .hx{display:flex;gap:4px;padding:4px 16px 12px;font-size:12px;color:var(--ink-2)}.hx span{flex:1;text-align:center}
 table.ref{width:100%;border-collapse:collapse;background:var(--card);border-radius:12px;overflow:hidden;font-size:16px;margin:8px 0}
-table.ref td,table.ref th{text-align:left;vertical-align:top;padding:11px 14px;border-top:.5px solid var(--sep);overflow-wrap:anywhere}
+table.ref td,table.ref th{text-align:left;vertical-align:top;padding:11px 14px;border-top:.5px solid var(--sep);overflow-wrap:break-word}
 table.ref tr:first-child>*{border-top:0}table.ref th{font-size:14px;font-weight:500;color:var(--ink-2)}table.ref td:first-child{width:32%;font-weight:600}
 #rules h2{font:600 20px/1.2 var(--disp);padding:20px 4px 4px}#rules p{padding:6px 4px;line-height:1.45;max-width:72ch}#rules .note,#rules .lead{color:var(--ink-2);font-size:15px}
 #rules .clinks{display:flex;flex-wrap:wrap;gap:0 18px}#rules .clinks a{min-height:44px;display:inline-flex;align-items:center}
@@ -303,6 +303,11 @@ dialog form{display:contents}.dh i{width:76px}
 #setup .err{color:#C4321F;min-height:24px}
 @media (prefers-color-scheme:dark){#setup{background:#000;color:#F5F5F7}#setup .btn{background:#3A55A8}#setup .err{color:#FF6961}}
 .steps{padding-left:26px;margin:14px 0;line-height:1.45}.steps li{margin:12px 0}.steps .lnk,.gf .lnk{color:var(--tint);font-weight:600}
+
+/* found by testing at iPad sizes: a list box needs its arrows, a lone link needs a finger's height, Calendar must clear its drawing in a narrow window */
+.lab.lab select{background:var(--page) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='16' fill='none' stroke='%238E8E93' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 6l4-4 4 4M2 10l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 10px center;padding-right:28px}
+.gh .end.lnk{padding-block:11px;margin-block:-11px}
+@media (max-width:420px){.door .w{font-size:38px}}
 
 </style>
 <style>
@@ -2797,7 +2802,7 @@ const CAL = (() => {
 .kc-dlg .clash{margin-top:12px;color:var(--ink)}.kc-dlg .kb{min-height:42px}
 @container (min-width:0px) and (max-width:480px){.kc-set form{flex-direction:column}}
 @media (max-width:480px){.kc-dlg .three{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.kc-dlg .three label:first-child{grid-column:1/-1}}
-@media (pointer:coarse){.kc .kb,.kc .kc-ar button,.kc .kc-lay,.kc .kc-views button,.kc .kc-free,.kc .kc-ph button,.kc .kc-foot button{min-height:44px}.kc .kc-ar button{width:44px;height:44px}}`;
+@media (pointer:coarse){.kc .kb,.kc .kc-ar button,.kc .kc-lay,.kc .kc-views button,.kc .kc-free,.kc .kc-ph button,.kc .kc-foot button,.kc .kc-sub .r button{min-height:44px}.kc .kc-sub .r a{padding-block:12px}.kc .kc-ar button{width:44px;height:44px}}`;
 
   let H = null, el = null, X = null, dlg = null, S = {view: 'month', at: now(), off: [], q: ''}, watch = null, narrow = false, looked = 0, timer = 0;
 
@@ -2963,7 +2968,7 @@ const CAL = (() => {
     document.body.append(dlg); const from = document.activeElement?.dataset?.id;
     const me = dlg;
     me.addEventListener('click', e => { if (e.target === me || e.target.closest('[data-x]')) me.close(); });
-    me.addEventListener('close', () => { me.remove(); if (dlg !== me) return; dlg = null; if (from) X.querySelector(`[data-id="${CSS.escape(from)}"]`)?.focus({preventScroll: true}); });
+    me.addEventListener('close', () => { me.remove(); if (dlg !== me) return; dlg = null; if (from) X.querySelector(`[data-id="${window.CSS.escape(from)}"]`)?.focus({preventScroll: true}); });
     dlg.showModal();
   }
   const X_ = '<button data-x aria-label="Close">×</button>';
@@ -4001,7 +4006,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
     if (!$('#keys').hidden) return use(() => showKeys(false));
     if (!$('#menu').hidden) return use(() => closeMenu(true));
-    if ($('#sheet').open || $('#find').open) return;   // the dialog closes itself
+    if ($('dialog[open]')) return;   // the dialog closes itself (the calendar has its own)
     return use(() => { if (document.body.classList.contains('side')) document.body.classList.remove('side'); else document.activeElement.blur(); });
   }
   if (!$('#menu').hidden) { if (arrows) use(() => move($$('#menu [role=menuitem]'), d)); else if (e.key === 'Tab') closeMenu(true); return; }
