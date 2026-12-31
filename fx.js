@@ -7,13 +7,17 @@
    app shows. The app's Animations switch and the device's Reduce Motion setting turn it off, and if anything here fails it steps aside and
    motion.js carries on alone. When nothing is happening, nothing is drawn. No libraries, nothing from the network.
 
-   How it is wired in, so that a new build doesn't lose it:
-     index.html   <script src="./fx.js" integrity="sha256-..."></script> just before the locked app. The fingerprint is this file's, so
-                  change the file and the line together, or the browser won't run it.
-     sw.js        './fx.js' in FILES, so it is there offline, and a new CACHE name, so devices fetch the new version. */
+   One file for both apps. It is written for the iPad's page: #app, #side, #bar, #scroll, #view, #title and addresses like #/gmat/plan. The laptop
+   app has other names, no addresses, and a window that scrolls by itself, and says so in M.start({fx: {...}}) at the end of its page (HERE below).
+
+   How it is wired in, before the app's own scripts:
+     laptop       static/index.html loads /ipad/fx.js first.
+     iPad         pocket.build_web() does all of this for every build: puts this file next to index.html, writes
+                  <script src="./fx.js" integrity="sha256-..."></script> just before the locked app with this file's real fingerprint (the
+                  browser won't run it otherwise), and lists './fx.js' in sw.js under a new CACHE name, so it is there offline and devices fetch it. */
 (() => {
 'use strict';
-const D = document, HTML = D.documentElement, TAU = Math.PI * 2, SET = 'studyhub.motion', BIG = 'studyhub.fx';
+const D = document, HTML = D.documentElement, TAU = Math.PI * 2, SET = 'studyhub.motion', BIG = 'studyhub.fx', STEP = 'studyhub.fx.step';
 const RM = matchMedia('(prefers-reduced-motion: reduce)'), DARK = matchMedia('(prefers-color-scheme: dark)'), PLAIN = matchMedia('(prefers-contrast: more)');
 const store = {get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} }};
 const now = () => performance.now(), clamp = (x, a = 0, b = 1) => x < a ? a : x > b ? b : x, lerp = (a, b, k) => a + (b - a) * k, step = (a, b, x) => { const k = clamp((x - a) / (b - a)); return k * k * (3 - 2 * k); };
@@ -21,11 +25,16 @@ const rand = (a = 1, b = 0) => b + Math.random() * (a - b);
 const $ = (s, e = D) => e.querySelector(s), $$ = (s, e = D) => [...e.querySelectorAll(s)];
 const make = (tag, css, cls) => { const e = D.createElement(tag); e.setAttribute('aria-hidden', 'true'); if (cls) e.className = cls; if (css) e.style.cssText = css; return e; };
 
+/* What the parts of the page are called, unless the app says otherwise. frame: what scrolls, or null when the window does. group: the card around a row.
+   where(box): the page that is open, in the iPad's words; the iPad has addresses for that. leaf: more things that come in as one piece. */
+const HERE = {shell: '#app', side: '#side', head: '#bar', motion: '#sheet #motion', group: '.grp'};
+
 /* ---------- safety: one failure and everything here steps aside ---------- */
 let dead = false, small = store.get(BIG) === 'off', C = null;   // small: no 3D, by choice. C: what the app told motion.js about itself
 const allowed = () => !dead && !RM.matches && store.get(SET) !== 'off', live = () => allowed() && !D.hidden;
 function die(e){ if (dead) return; dead = true; console.warn('StudyHub: the new motion is off until the next start.', e); try { off(); } catch {} }
 const guard = f => function(...a){ if (dead) return; try { return f.apply(this, a); } catch (e) { die(e); } };
+const soon = f => Promise.resolve().then(guard(f));   // once the app has finished what it is doing now
 const timers = new Set(), later = (ms, f) => { const t = setTimeout(guard(() => { timers.delete(t); f(); }), ms); timers.add(t); return t; };
 
 /* ---------- one clock for everything drawn frame by frame. It stops by itself when no job is left. ---------- */
@@ -439,12 +448,13 @@ class View {   // one model, its camera and its window
 const stage = {
   on: false, mode: 'off', wake: 0, tier: 1, slow: 0, ema: 16, seen: 0, pace: slow(1, 16), par: slow(0, 26), order: [], medal: null,
   boot(){ if (!this.eng) this.eng = new Engine(); },
-  /* Puts the drawing behind the app. Fails quietly: then the doors keep their own pictures. */
+  /* Puts the drawing behind the app. Fails quietly: then the doors keep their own pictures. The laptop starts at the step it ended on; on a new day one
+     step finer, in case it was only busy. */
   start(){
     try {
       this.boot(); this.eng.ready(); if (!this.v) { const e = this.eng; this.v = {bits: new View(new Tower(e)), gmat: new View(new Stair(e)), cal: new View(new Days(e))}; }
       const c = this.eng.canvas; if (!this.wired) { this.wired = true; c.addEventListener('webglcontextlost', guard(e => { e.preventDefault(); calm(); this.stop(); this.v = null; this.lost = true; later(2500, () => this.revive()); })); c.addEventListener('webglcontextrestored', guard(() => this.revive())); }
-      D.body.prepend(c); HTML.classList.add('fx-gl'); const pin = store.get('studyhub.fx.tier'); if (pin != null) { this.tier = clamp(+pin, 0, 4); this.pinned = true; } this.fit(); return this.on = true;
+      D.body.prepend(c); HTML.classList.add('fx-gl'); const pin = store.get('studyhub.fx.tier'); if (pin != null) { this.tier = clamp(+pin, 0, 4); this.pinned = true; } else if (C.where) { const [n, day] = (store.get(STEP) || '').split('|'); if (n) this.tier = clamp(n - (day !== new Date().toDateString()), 1, 4); } this.fit(); return this.on = true;
     } catch (e) { console.warn('StudyHub: no 3D on this device.', e); this.stop(); this.none = true; return false; }
   },
   /* iPadOS takes the graphics chip away from apps in the background. When it's back, build the models again and carry on. */
@@ -452,7 +462,7 @@ const stage = {
   stop(){ this.on = false; HTML.classList.remove('fx-gl'); jobs.delete(this.job); this.job = this.medal = null; this.eng?.canvas.remove(); },
   fit(){ const s = Math.min(devicePixelRatio || 1, SCALES[this.tier]); this.eng.size(innerWidth, innerHeight, s); this.area = null; },
   /* the free corner of a page: beside the title and behind the right-hand side */
-  corner(){ if (this.area) return this.area; const m = $('#app main') || $('#app'), r = m?.getBoundingClientRect(), W = innerWidth, H = innerHeight, x = r?.width ? r.left : 0, w = r?.width || W; return this.area = {x: x + w * .5, y: H * -.08, w: w * .5, h: H * .8}; },
+  corner(){ if (this.area) return this.area; const a = $(C.shell), m = a && $('main', a) || a, r = m?.getBoundingClientRect(), W = innerWidth, H = innerHeight, x = r?.width ? r.left : 0, w = C.frame === null ? W - x : r?.width || W; return this.area = {x: x + w * .5, y: H * -.08, w: w * .5, h: H * .8}; },
   pose(v, key, rect, art){ const o = v.p.view(key), [hw, hh] = o.half, V = Math.max(2 * hh * rect[3] / art.h, 2 * hw * rect[3] / art.w); return [...o.at, o.az, o.h, o.r, V, (art.x - rect[0] + art.w / 2) / rect[2], (art.y - rect[1] + art.h / 2) / rect[3]]; },
   door(name){ return $(`#home .door.${name}`); },
   /* A door's place on screen, whatever it is in the middle of. */
@@ -499,14 +509,17 @@ const stage = {
     if (!on && p < .01) { this.job = null; return false; }
   },
   /* If the device can't keep up, draw with fewer dots; if that doesn't help, it wasn't the dots (Low Power Mode draws half as often). If it has
-     time to spare, use every dot the screen has. If it can hardly draw at all, leave the 3D out until the next start. */
+     time to spare, use every dot the screen has. A laptop's screen shows 60 pictures a second or 30 and nothing between, so there a step can help
+     without showing it yet: try them all before giving up. If it can hardly draw at all, leave the 3D out until the next start. */
   measure(gap){
-    if (this.pinned) return; const set = t => { this.tier = t; this.slow = this.seen = this.quick = this.crawl = 0; this.fit(); };
+    if (this.pinned) return; const set = t => { this.tier = t; if (C.where) store.set(STEP, `${t}|${new Date().toDateString()}`); this.slow = this.seen = this.quick = this.crawl = 0; this.fit(); };
     if (gap > 180) { if (gap < 2500 && (this.crawl = (this.crawl || 0) + 1) > 7) { if (this.tier < 4) set(4); else { this.none = true; later(0, off); } } return; } this.crawl = 0; if (++this.seen < 12) return; const e = this.ema += (gap - this.ema) * .06;
     if (this.sharp && this.tier === 0) { if (e > Math.max(19.5, this.sharp * 1.35)) { if (++this.slow > 30) { this.pinned = true; set(1); } } else this.slow = 0; return; }
-    if (e > 23) { if (++this.slow > 36) { if (this.tried && e > this.tried * .88) { this.pinned = true; set(Math.max(0, this.tier - 1)); } else if (this.tier < 4) { this.tried = e; set(this.tier + 1); } else this.pinned = true; } } else this.slow = Math.max(0, this.slow - 2);
+    if (e > 23) { if (++this.slow > 36) { if (C.where && this.tier < 4) { this.tried ||= e; set(this.less()); } else if (this.tried && e > this.tried * .88) { this.pinned = true; set(Math.max(0, this.tier - 1)); } else if (this.tier < 4) { this.tried = e; set(this.less()); } else this.pinned = true; } } else this.slow = Math.max(0, this.slow - 2);
     if (this.tier === 1 && !this.tried && devicePixelRatio > 1.5 && e < 18.5 && (this.quick = (this.quick || 0) + 1) > 240) { this.sharp = e; set(0); }
   },
+  /* The next step that has really less to draw: on a screen with few dots some of them come to the same. */
+  less(){ const dots = t => Math.min(devicePixelRatio || 1, SCALES[t]), t0 = this.tier; let t = t0 + 1; while (t < 4 && FINE[t] === FINE[t0] && dots(t) > dots(t0) * .92) t++; return t; },
   /* which point of the ground is under a finger */
   ground(v, px, py, up = 0){ if (!v?.pose) return null; const c = v.camera(0), [x, y, w, h] = v.rect, V = look(c.eye, c.at), t = Math.tan(c.fov / 2), a = ((px - x) / w * 2 - 1 - c.sx) * t * w / h, b = (1 - (py - y) / h * 2 - c.sy) * t, d = [0, 1, 2].map(i => V[i * 4] * a + V[i * 4 + 1] * b - V[i * 4 + 2]); if (d[1] > -.01) return null; const k = (up - c.eye[1]) / d[1]; return [c.eye[0] + d[0] * k, c.eye[2] + d[2] * k]; },
 };
@@ -528,27 +541,32 @@ function soften(el, frames, o){
   if (word) return [[{opacity: 0}, {opacity: 1}], {...o, duration: 900, delay: Math.max(0, (o.delay || 0) - 60 * ([...el.parentElement.children].indexOf(el) - 1)), easing: E.out}];   // a word is one thing, not letters
   if (visit && a.opacity === 0 && a.transform && z.opacity === 1 && C?.page.contains(el) && now() - visit.t < 1400) return null;   // the page has its own way in: enter()
   if (a.opacity === 0 && a.transform && C?.fixed?.some(f => f.contains(el))) return [[{opacity: 0}, {opacity: 1}], {...o, duration: 700, easing: E.out}];
-  if (el.nodeName === 'MO-IN' && el.parentElement?.nodeName === 'MO-GHOST') return [[{opacity: 1, transform: 'none', filter: 'blur(0px)'}, {opacity: 0, transform: nearer(z.transform || 'none'), filter: 'blur(7px)'}], {...o, duration: 230, easing: 'cubic-bezier(.4,0,.6,1)'}];
+  if ((el.nodeName === 'MO-IN' && el.parentElement?.nodeName === 'MO-GHOST') || (C?.where && el.classList.contains('mo-out'))) return [[{opacity: 1, transform: 'none', filter: 'blur(0px)'}, {opacity: 0, transform: nearer(z.transform || 'none'), filter: 'blur(7px)'}], {...o, duration: 230, easing: 'cubic-bezier(.4,0,.6,1)'}];
   frames = frames.map(f => typeof f.transform === 'string' && f.transform !== 'none' ? {...f, transform: nearer(f.transform)} : f); if (el === C?.title) { frames = [{...a, transform: nearer(a.transform), filter: 'blur(6px)'}, {...z, filter: 'blur(0px)'}]; o.duration = 700; o.easing = E.out; if (visit?.door) o.delay = 400; }
   return [frames, o];
 }
 const calmer = function(frames, o){ if (dead) return plain.call(this, frames, o); let r; try { r = soften(this, frames, o); } catch { r = [frames, o]; } return r ? plain.call(this, ...r) : plain.call(this, [{}, {}], {duration: 1}); };
 Element.prototype.animate = calmer;
 
+/* The part of the window the page is seen through, what holds how far down it is, and the point it grows and shrinks about: a page as long as its text
+   has to do that about the middle of the window, not its own. */
+const sight = () => { if (C.frame) return C.frame.getBoundingClientRect(); const x = Math.max(0, C.page.getBoundingClientRect().left); return {left: x, top: 0, right: innerWidth, bottom: innerHeight, width: innerWidth - x, height: innerHeight}; };
+const scroller = () => C.frame || D.scrollingElement, pivot = a => { if (a && C.frame === null) a.style.transformOrigin = `50% ${innerHeight / 2 - a.getBoundingClientRect().top}px`; return a; };
+
 /* ---------- a page comes in ---------- */
 const LEAF = 'table,ul,ol,nav,article,.list,.grp,.figs,.hist,.pad,.map,.term,.mo-chart,form,svg,details,p,h1,h2,h3,.gh,.hero,.l-card,.l-run,.l-chart,.l-seg,.l-btns,.l-school,.kc-bar,.kc-sub,.kc-month,.kc-grid,.kc-panel,.segs,.seg,.btns';
 const mid = r => [r.left + r.width / 2, r.top + r.height / 2], seenBy = r => r.width > 2 && r.height > 2 && r.bottom > -20 && r.top < innerHeight + 20;
 function pieces(root, max = 30){
   const out = []; if (!root) return out; const add = (el, d) => { if (el.nodeName.startsWith('MO-') || el.nodeName === 'STYLE') return; const r = el.getBoundingClientRect(); if (r.width < 2 || r.height < 2 || !seenBy(r)) return;
-    if (d < 6 && el.children.length && el.children.length < 40 && r.height > 60 && !el.matches(LEAF)) for (const c of el.children) add(c, d + 1); else out.push({el, r}); };
+    if (d < 6 && el.children.length && el.children.length < 40 && r.height > 60 && !el.matches(LEAF) && !(C.leaf && el.matches(C.leaf))) for (const c of el.children) add(c, d + 1); else out.push({el, r}); };
   for (const c of root.children) add(c, 0); return out.sort((a, b) => a.r.top - b.r.top || a.r.left - b.r.left).slice(0, max);
 }
 let visit = null;   // the page change we're in the middle of: {door, dir, t, at, first}
 function enter(ps, v, gone){
-  const deep = v.door ? 420 : 100, ms = v.door ? 980 : 720; ps.forEach(({el}, i) => { const n = Math.min(i, 9), a = run(el, [{translate: v.dir && !v.door ? `${v.dir * NEAR}px 0` : `0 ${v.door ? 34 : 16}px`, opacity: 0, filter: 'blur(8px)'}, {translate: '0 0', opacity: 1, filter: 'blur(0px)'}], {duration: ms, delay: deep + n * (v.door ? 46 : 32), easing: E.out}); if (gone) a.currentTime = gone; });
+  const deep = v.door ? 420 : 100, ms = v.door ? 980 : 720; ps.forEach(({el}, i) => { if (v.did?.has(el)) return; v.did?.add(el); const n = Math.min(i, 9), a = run(el, [{translate: v.dir && !v.door ? `${v.dir * NEAR}px 0` : `0 ${v.door ? 34 : 16}px`, opacity: 0, filter: 'blur(8px)'}, {translate: '0 0', opacity: 1, filter: 'blur(0px)'}], {duration: ms, delay: deep + n * (v.door ? 46 : 32), easing: E.out}); if (gone) a.currentTime = gone; });
 }
 /* The app changes to the next section's colour before the old page has gone. What is leaving keeps the colours it had. */
-const tints = () => { const c = getComputedStyle(D.body); return ['--tint', '--tint-bg', '--hero', '--mo-tint'].map(n => [n, c.getPropertyValue(n)]); }, dye = (e, c) => { if (e && c) for (const [n, v] of c) e.style.setProperty(n, v); }; let worn = null;   // worn: the colours of the page on screen
+const tints = () => { const c = getComputedStyle(D.body); return ['--tint', '--tint-bg', '--hero', '--mo-tint', '--ref-ink', '--ref-tint'].map(n => [n, c.getPropertyValue(n)]); }, dye = (e, c) => { if (e && c) for (const [n, v] of c) e.style.setProperty(n, v); }; let worn = null;   // worn: the colours of the page on screen
 /* A page that is moved into a box of its own starts where its first margin is, not where it was. y: where its first part stood */
 const first = root => root.firstElementChild?.getBoundingClientRect().top, level = (box, y) => { const d = box && y != null && box.firstElementChild ? y - first(box) : 0; if (Math.abs(d) > .5 && Math.abs(d) < 80) box.style.top = `${parseFloat(box.style.top) + d}px`; };
 const NAMED = '#rules,#pq';   // the two parts of pages whose looks hang on their id
@@ -556,7 +574,7 @@ const NAMED = '#rules,#pq';   // the two parts of pages whose looks hang on thei
 const places = (root, to) => { const l = [root, ...$$('*', root)].map((e, i) => (e.scrollTop || e.scrollLeft) && [to ? to[i] : e, e.scrollTop, e.scrollLeft]).filter(Boolean); return () => { for (const [e, y, x] of l) if (e) { e.scrollTop = y; e.scrollLeft = x; } }; };
 /* A picture of something that is about to be drawn again, exactly over it. Calling what comes back lets it fade. */
 function still(el){
-  const r = el?.getBoundingClientRect(); if (!r?.width || !seenBy(r) || el.getElementsByTagName('*').length > 1500) return null; const f = C.frame.getBoundingClientRect(), c = el.cloneNode(true), g = make('fx-old', `left:${f.left}px;top:${f.top}px;width:${f.width}px;height:${f.height}px`); let all = c; for (let p = el.parentElement; p && p !== D.body; p = p.parentElement) { const q = p.cloneNode(false); q.style.cssText = 'display:contents'; q.append(all); all = q; }   // inside empty copies of what it stood in, so that it keeps its looks
+  const r = el?.getBoundingClientRect(); if (!r?.width || !seenBy(r) || el.getElementsByTagName('*').length > 1500) return null; const f = sight(), c = el.cloneNode(true), g = make('fx-old', `left:${f.left}px;top:${f.top}px;width:${f.width}px;height:${f.height}px`); let all = c; for (let p = el.parentElement; p && p !== D.body; p = p.parentElement) { const q = p.cloneNode(false); q.style.cssText = 'display:contents'; q.append(all); all = q; }   // inside empty copies of what it stood in, so that it keeps its looks
   c.style.cssText += `;position:absolute;margin:0;left:${r.left - f.left}px;top:${r.top - f.top}px;width:${r.width}px;height:${r.height}px`; g.inert = true; g.append(all); const keep = places(el, [c, ...$$('*', c)]); D.body.append(g); keep(); const old_ = later(500, () => g.remove());
   return dir => { clearTimeout(old_); timers.delete(old_); run(c, [{opacity: 1, translate: '0 0', filter: 'blur(0px)'}, {opacity: 0, translate: `${-dir * NEAR * .6}px 0`, filter: 'blur(7px)'}], {duration: 300, easing: 'cubic-bezier(.4,0,.6,1)', fill: 'both'}, () => g.remove()); };
 }
@@ -565,7 +583,7 @@ function wave(x, y){ const m = $$('.map,.l-qs', C.page).find(e => seenBy(e.getBo
 
 /* ---------- under the finger ---------- */
 const PRESS = '.row,.pick,.kc-row,.kc-day,.l-set,.l-deck,.hero,.figs>div,.l-fig,.nav,#tabs>*'; let press = null;
-function pressIn(e){ if (!live() || e.button > 0) return; const el = e.target.closest?.(PRESS); if (!el || e.target.closest('input,select,textarea,.btn,.go,.tick,.more,.switch')) return; const k = clamp(1 - 9 / el.offsetWidth, .95, .992); press = {el, k, x: e.clientX, y: e.clientY, a: run(el, [{scale: 1}, {scale: k}], {duration: 220, delay: 40, easing: E.out, fill: 'both'})}; }
+function pressIn(e){ if (!live() || e.button > 0) return; const el = e.target.closest?.(C?.press || PRESS); if (!el || e.target.closest('input,select,textarea,.btn,.go,.tick,.more,.switch,.act')) return; const k = clamp(1 - 9 / el.offsetWidth, .95, .992); press = {el, k, x: e.clientX, y: e.clientY, a: run(el, [{scale: 1}, {scale: k}], {duration: 220, delay: 40, easing: E.out, fill: 'both'})}; }
 function pressOut(){ const p = press; if (!p) return; press = null; const on = p.a.currentTime > 50; p.a.cancel(); if (on && p.el.isConnected && live()) run(p.el, [{scale: p.k}, {scale: 1}], {duration: 520, easing: E.out, fill: 'none'}); }
 
 /* ====================================================================================================================
@@ -608,7 +626,7 @@ const lit = {
 /* A few words on a piece of glass. */
 let glass = null;
 function capsule(text){
-  if (!live() || !text) return; glass?.(); const e = make('fx-pill'), l = top_(); e.textContent = text; const f = C.frame.getBoundingClientRect(); if (f.width) e.style.cssText = `left:${f.left}px;right:${innerWidth - f.right}px`; l.append(e); const r = e.getBoundingClientRect(), away = () => { if (glass !== away) return; glass = null; run(e, [{opacity: 1, translate: '0 0', filter: 'blur(0px)'}, {opacity: 0, translate: '0 -8px', filter: 'blur(6px)'}], {duration: 380, easing: 'cubic-bezier(.4,0,.6,1)', fill: 'both'}, () => drop(e)); }; glass = away;
+  if (!live() || !text) return; glass?.(); const e = make('fx-pill'), l = top_(); e.textContent = text; const f = sight(); if (f.width) e.style.cssText = `left:${f.left}px;right:${innerWidth - f.right}px`; l.append(e); const r = e.getBoundingClientRect(), away = () => { if (glass !== away) return; glass = null; run(e, [{opacity: 1, translate: '0 0', filter: 'blur(0px)'}, {opacity: 0, translate: '0 -8px', filter: 'blur(6px)'}], {duration: 380, easing: 'cubic-bezier(.4,0,.6,1)', fill: 'both'}, () => drop(e)); }; glass = away;
   run(e, [{opacity: 0, translate: '0 -12px', scale: .97, filter: 'blur(8px)'}, {opacity: 1, translate: '0 0', scale: 1, filter: 'blur(0px)'}], {duration: 760, easing: E.out, fill: 'both'}); later(240, () => lit.edge(() => e.isConnected && {left: r.left, top: r.top, width: r.width, height: r.height}, [r.left + r.width / 2, r.bottom], 'gold', {rad: r.height / 2, ms: 1150})); later(1900 + text.length * 26, away);
 }
 
@@ -616,9 +634,9 @@ function capsule(text){
    y = Pbx(L² - b² - x²) / 6EIL to the left of the load, and the same from the other end to the right of it. ---------- */
 const beam = {
   cv: null, W: 0, at: slow(0, 90), on: slow(0, 40), job: null,
-  poke(){ const f = C.frame, bar = $('#bar'), more = f.scrollHeight - f.clientHeight; if (!bar || !live() || !f.clientWidth) return; this.at.to = more > 60 ? clamp(f.scrollTop / more) : 0; this.on.to = more > 60 && f.scrollTop > 24 ? 1 : 0; if (!this.cv && this.on.to) { this.cv = make('canvas'); this.cv.id = 'fx-beam'; bar.append(this.cv); this.at.set(this.at.to); } if (!this.cv) return; this.W = bar.clientWidth; if (!this.job) this.job = work(dt => this.tick(dt)); },
+  poke(){ const f = scroller(), bar = $(C.head), more = f.scrollHeight - f.clientHeight; if (!bar || !live() || !f.clientWidth) return; if (!bar.offsetWidth) return this.drop(); this.at.to = more > 60 ? clamp(f.scrollTop / more) : 0; this.on.to = more > 60 && f.scrollTop > 24 ? 1 : 0; if (!this.cv && this.on.to) { this.cv = make('canvas'); this.cv.id = 'fx-beam'; if (C.frame === null) this.cv.style.top = `${bar.clientHeight - 8.5}px`; bar.append(this.cv); this.at.set(this.at.to); } if (!this.cv) return; this.W = bar.clientWidth; if (!this.job) this.job = work(dt => this.tick(dt)); },
   tick(dt){ if (!this.cv || !live()) { this.drop(); return false; } this.at.step(dt); this.on.step(dt); if (!this.on.to && this.on.x < .01) { this.drop(); return false; } this.draw(); if (this.at.calm && this.on.calm) { this.job = null; return false; } },
-  drop(){ this.cv?.remove(); this.cv = this.job = null; this.on.set(0); },
+  drop(){ this.cv?.remove(); jobs.delete(this.job); this.cv = this.job = null; this.on.set(0); },
   sag(x, a, L){ const b = L - a; return x <= a ? b * x * (L * L - b * b - x * x) : a * (L - x) * (L * L - a * a - (L - x) ** 2); },
   draw(){
     const c = this.cv, d = Math.min(3, devicePixelRatio || 1), W = this.W, H = 24, dark = DARK.matches, on = this.on.x, L = W, a = clamp(this.at.x, .0001, .9999) * L, k = 5.5 * on * 8 / L ** 4, y = x => 8 + this.sag(x, a, L) * k, N = Math.max(40, W / 12 | 0); if (c.width !== Math.round(W * d)) { c.width = Math.round(W * d); c.height = H * d; } const g = c.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, W, H);
@@ -635,8 +653,8 @@ const place = () => stage.on && stage.mode === 'page' && stage.top ? stage.top.p
 const month = () => new Date().toLocaleDateString('en-GB', {month: 'long', year: 'numeric'}).toUpperCase();
 let scene = null;
 function moment(o){   // o: {mark, top, text, sub, ms}
-  if (scene || !live()) return; if (!stage.on || stage.mode !== 'page' || !stage.top || $('dialog[open]') || !$('#app')?.offsetWidth) return capsule(o.text);
-  const app = $('#app'), l = top_(), e = make('fx-line'), b = D.createElement('b'), s = D.createElement('span'); b.textContent = o.text; s.textContent = o.sub || ''; e.append(b); if (o.sub) e.append(s); l.append(e); l.classList.add('up'); const t0 = now(), away = {opacity: 0, scale: 1.03, filter: 'blur(16px)'}, here = {opacity: 1, scale: 1, filter: 'blur(0px)'};
+  if (scene || !live()) return; if (!stage.on || stage.mode !== 'page' || !stage.top || $('dialog[open]') || !$(C.shell)?.offsetWidth) return capsule(o.text);
+  const app = pivot($(C.shell)), l = top_(), e = make('fx-line'), b = D.createElement('b'), s = D.createElement('span'); b.textContent = o.text; s.textContent = o.sub || ''; e.append(b); if (o.sub) e.append(s); l.append(e); l.classList.add('up'); const t0 = now(), away = {opacity: 0, scale: 1.03, filter: 'blur(16px)'}, here = {opacity: 1, scale: 1, filter: 'blur(0px)'};
   const gone = run(app, [here, away], {duration: 760, easing: 'cubic-bezier(.45,0,.2,1)', fill: 'forwards'}); const cv = lit.cv; if (cv) run(cv, [{opacity: 1}, {opacity: 0}], {duration: 420, easing: 'ease-out', fill: 'forwards'}, () => { if (lit.cv === cv) lit.close(); }); later(260, () => { if (scene === me && !me.over) stage.award({mark: o.mark, top: o.top, low: month()}); });
   for (const [x, wait] of [[b, 1250], [s, 1420]]) run(x, [{opacity: 0, translate: '0 14px', filter: 'blur(8px)'}, {opacity: 1, translate: '0 0', filter: 'blur(0px)'}], {duration: 1100, delay: wait, easing: E.out, fill: 'both'});
   const me = scene = {end(at_once){ if (me.over || (!at_once && now() - t0 < 420)) return; me.over = true; clearTimeout(me.timer); timers.delete(me.timer); stage.unaward(); run(e, [{opacity: 1, filter: 'blur(0px)'}, {opacity: 0, filter: 'blur(8px)'}], {duration: 320, easing: 'ease-out', fill: 'both'}, () => drop(e)); later(140, () => { l.classList.remove('up'); run(app, [away, here], {duration: 900, easing: E.out, fill: 'none'}); gone.cancel(); scene = null; }); }}; me.timer = later(o.ms || 5200, () => me.end());
@@ -645,7 +663,7 @@ function moment(o){   // o: {mark, top, text, sub, ms}
 let streak = 0;
 function ticked(id, on){   // before the redraw: where the tick is now
   const find = () => $(`${C.row}[data-id="${CSS.escape(String(id))}"]`, C.page), li = find(), d = li?.querySelector(C.tick), r = d?.getBoundingClientRect(), i = (planned[0] || []).find(p => String(p.id) === String(id)); if (i) i.done = on ? 1 : 0; if (stage.v) stage.v.gmat.p.set(planned[0], planned[1]);
-  if (!r?.width) return; if (!on) return void stage.stay(1); const [x, y] = mid(r), box = li.closest('.grp') || li, last = box.getBoundingClientRect(), all = [String(id), ...$$(C.row, box).map(e => e.dataset.id)], at = () => { for (const i of all) { const n = i && $(`${C.row}[data-id="${CSS.escape(i)}"]`, C.page); if (n) return (n.closest('.grp') || n).getBoundingClientRect(); } return null; };
+  if (!r?.width) return; if (!on) return void stage.stay(1); const [x, y] = mid(r), box = li.closest(C.group) || li, last = box.getBoundingClientRect(), all = [String(id), ...$$(C.row, box).map(e => e.dataset.id)], at = () => { for (const i of all) { const n = i && $(`${C.row}[data-id="${CSS.escape(i)}"]`, C.page); if (n) return (n.closest(C.group) || n).getBoundingClientRect(); } return null; };
   lit.ring(x, y, r.width * .5, r.width * 1.25); later(90, () => lit.edge(at, [last.left, y], 'gold')); warm(.7, 1.6);
 }
 function answered(ok, again_, done){   // after the redraw
@@ -658,7 +676,7 @@ function answered(ok, again_, done){   // after the redraw
 }
 /* A grade comes out: el is the menu it was chosen from, or its place on screen. */
 function graded(el, o){
-  const r = el.getBoundingClientRect?.() || el, g = String(o.grade || ''), id = el.closest?.('[data-id]')?.dataset?.id, last = (el.closest?.('.grp,.l-card,.pad') || el).getBoundingClientRect?.() || r, at = () => (id && $(`[data-id="${CSS.escape(id)}"]`, C.page)?.closest('.grp')?.getBoundingClientRect()) || last; lit.edge(at, mid(r), 'gold'); warm(.8, 1.6);
+  const r = el.getBoundingClientRect?.() || el; if (C.where && !el.closest) el = D.elementFromPoint(...mid(r)) || el; const g = String(o.grade || ''), id = el.closest?.('[data-id]')?.dataset?.id, last = el.closest?.(`${C.group},.l-card,.pad`)?.getBoundingClientRect() || r, at = () => (id && $(`[data-id="${CSS.escape(id)}"]`, C.page)?.closest(C.group)?.getBoundingClientRect()) || last; lit.edge(at, mid(r), 'gold'); warm(.8, 1.6);
   if (g[0] === 'A') later(1050, () => moment({mark: g.replace('-', '\u2212'), top: o.code || '', text: g.replace('-', '\u2212') + (o.code ? ` in ${o.code}` : ''), sub: o.called ? 'You called it' : ''})); else if (o.called) later(700, () => capsule('You called it'));
 }
 /* A mock score is in. */
@@ -678,9 +696,16 @@ function leaveHome(name){
 }
 /* The page steps back while its door closes over it. Home is on screen already, so this too is a copy, made of the page's own parts. */
 function leavePage(){
-  const f = C.frame.getBoundingClientRect(), g = make('fx-old', 'left:0;top:0;width:100vw;height:100vh'); g.inert = true; let keep = null, page = null, y = null; const tops = [], put = (e, r) => { const c = e.cloneNode(true); c.style.cssText += `;position:absolute;inset:auto;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;visibility:visible;transform:none;margin:0`; g.append(c); return c; };
+  if (C.frame === null) return leaveWindow(); const f = sight(), g = make('fx-old', 'left:0;top:0;width:100vw;height:100vh'); g.inert = true; let keep = null, page = null, y = null; const tops = [], put = (e, r) => { const c = e.cloneNode(true); c.style.cssText += `;position:absolute;inset:auto;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;visibility:visible;transform:none;margin:0`; g.append(c); return c; };
   if (C.page.getElementsByTagName('*').length < 1900) { const w = make('fx-in', `left:${f.left}px;top:${f.top}px;width:${f.width}px;height:${f.height}px;overflow:hidden`), r = C.page.getBoundingClientRect(), i = make('fx-in', `left:${r.left - f.left}px;top:${r.top - f.top}px;width:${r.width}px`); keep = places(C.page); y = first(C.page); while (C.page.firstChild) i.append(C.page.firstChild); for (const e of $$('[id]', i)) if (!e.matches(NAMED)) e.removeAttribute('id'); w.append(i); g.append(w); page = i; } else C.page.replaceChildren();
   for (const s of ['#side', '#bar', '#title']) { const e = $(s), r = e?.getBoundingClientRect(); if (r?.width && r.right > 0 && r.bottom > 0 && getComputedStyle(e).visibility !== 'hidden') { const c = put(e, r); tops.push([c, e.scrollTop]); } } D.body.append(g); keep?.(); for (const [c, y] of tops) c.scrollTop = y; level(page, y); dye(g, worn);
+  run(g, [{opacity: 1, scale: 1, filter: 'blur(0px)'}, {opacity: 0, scale: .985, filter: 'blur(10px)'}], {duration: 340, easing: 'cubic-bezier(.4,0,.6,1)', fill: 'both'}, () => g.remove());
+}
+/* The same where every page stays in place and the window scrolls: a copy of the part you can see, inside empty copies of what it stands in. */
+function leaveWindow(){
+  const app = $(C.shell), r = app?.getBoundingClientRect(); if (!r?.width) return; const g = make('fx-old', 'left:0;top:0;width:100vw;height:100vh'), a = app.cloneNode(false), m = C.page.cloneNode(false), side = $(C.side), back = []; g.inert = true;
+  const put = (e, to) => { const c = e.cloneNode(true); back.push(places(e, [c, ...$$('*', c)])); to.append(c); }; if (side?.offsetWidth) put(side, a); if (C.page.getElementsByTagName('*').length < 6000) for (const e of C.page.children) if (e.offsetHeight && e.getElementsByTagName('*').length < 1900) put(e, m); a.append(m);
+  for (const e of $$('input[type=radio]', a)) e.removeAttribute('name'); a.style.cssText = `position:absolute;margin:0;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px`; g.append(a); D.body.append(g); for (const f of back) f(); dye(g, worn);
   run(g, [{opacity: 1, scale: 1, filter: 'blur(0px)'}, {opacity: 0, scale: .985, filter: 'blur(10px)'}], {duration: 340, easing: 'cubic-bezier(.4,0,.6,1)', fill: 'both'}, () => g.remove());
 }
 const doorAt = t => { const d = t?.closest?.('#home .door'); return d && ['bits', 'gmat', 'cal'].find(n => d.classList.contains(n)); };
@@ -694,18 +719,30 @@ function offDoor(){ if (stage.v) { for (const k in stage.v) { const v = stage.v[
    Listening in on motion.js, and turning everything on and off.
    ==================================================================================================================== */
 let old = null, at0 = {x: innerWidth / 2, y: innerHeight / 2, t: -1e9}, planned = [null, 0], paging = null, chosen = null;
-const key = () => { const p = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean); return p[0] === 'gmat' || p[0] === 'bits' ? p[1] ? p.slice(0, 2).join('/') : p[0] === 'gmat' ? 'gmat/plan' : 'bits/courses' : p[0] || 'home'; };
+const key = box => { if (C?.where) return C.where(box); const p = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean); return p[0] === 'gmat' || p[0] === 'bits' ? p[1] ? p.slice(0, 2).join('/') : p[0] === 'gmat' ? 'gmat/plan' : 'bits/courses' : p[0] || 'home'; };
 const note = (list, week) => { if (Array.isArray(list) && list.length) { planned = [list, week]; if (stage.on) stage.v.gmat.p.set(list, week); } };
+
+const DOORS = ['bits', 'gmat', 'cal'], doorOf = n => DOORS.includes(n) ? n : 'bits';   // the laptop app names the page behind the door, as motion.js lets it
+/* The laptop app keeps every page in place and shows one at a time: box is the one that comes, was the one that goes. It calls before it has switched
+   over, so what depends on the new page waits until it has. A page that opens on one of its tabs calls twice; that is one change. */
+let turning = false;
+function part(dir, box, was){
+  const twice = turning && visit?.gone, d = visit?.door && (twice || !visit.gone) ? visit.door : null, had = worn, k = key(box); pressOut(); scene?.end(true); const v = visit = {door: d, dir: twice ? visit.dir : Math.sign(dir || 0), t: now(), gone: true, box: twice ? visit.box : box, did: new WeakSet()};   // did: what has come in already
+  const room = getComputedStyle(C.page).paddingLeft;
+  if (stage.on) { if (!d) stage.page(k); else if (twice) stage.open(d, k); } const r = old.go(dir, box, twice ? null : was); if (was?.classList.contains('mo-out')) dye(was, had);
+  turning = true; soon(() => { turning = false; worn = tints(); if (d && !twice) frameIn(); if (visit === v && !v.at) drawn();
+    if (was?.classList.contains('mo-out') && getComputedStyle(C.page).paddingLeft !== room) for (const a of was.getAnimations()) a.finish(); }); return r;   // the sidebar went or came: the old page has lost its place, so it goes at once
+}
 
 function install(MO){
   old = {...MO}; const wrap = (k, f) => { if (typeof MO[k] !== 'function') return; MO[k] = (...a) => { if (!C || !live()) return old[k](...a); try { return f(...a); } catch (e) { die(e); return old[k](...a); } }; };
   const start = MO.start; MO.start = c => { const r = start(c); try { begin(c); } catch (e) { die(e); } return r; };
-  wrap('atHome', from => { visit = null; scene?.end(true); if (!stage.on) return old.atHome(from); const first = !stage.met; stage.met = true; stage.home(first, from); words(first, from); });
-  wrap('door', name => { visit = {door: name, dir: 0, t: now()}; if (!stage.on) return old.door(name); leaveHome(name); stage.open(name, key()); });
+  wrap('atHome', from => { visit = null; scene?.end(true); if (!stage.on) return old.atHome(from); from = from && from !== 'home' ? doorOf(from) : null; const first = !stage.met; stage.met = true; stage.home(first, from); words(first, from); });
+  wrap('door', name => { const page = name; name = doorOf(name); visit = {door: name, dir: 0, t: now()}; if (!stage.on) return old.door(page); leaveHome(name); stage.open(name, key()); });
   wrap('fold', () => { beam.drop(); if (!stage.on) return old.fold(); leavePage(); });
   wrap('plan', (list, week) => { planned = [list, week]; if (stage.on) note(list, week); else old.plan(list, week); });
   wrap('stairs', (list, week, ...r) => { note(list, week); return old.stairs(list, week, ...r); });
-  wrap('go', (dir, box, was) => { if (box !== C.page || was !== box) return old.go(dir, box, was); pressOut(); scene?.end(true); const d = visit?.door && !visit.gone ? visit.door : null; visit = {door: d, dir: Math.sign(dir || 0), t: now(), gone: true}; if (stage.on && !d) stage.page(key()); if (d) frameIn(); const keep = d ? null : places(box), had = worn, y = first(box), ids = $$(NAMED, box).map(e => [e, e.id]), r = old.go(dir, box, d ? null : was), g = d ? null : $('mo-ghost'); if (g) { for (const [e, id] of ids) e.id = id; dye(g, had); level(g.firstElementChild, y); keep(); } worn = tints(); return r; });
+  wrap('go', (dir, box, was) => { if (C.where) return part(dir, box, was); if (box !== C.page || was !== box) return old.go(dir, box, was); pressOut(); scene?.end(true); const d = visit?.door && !visit.gone ? visit.door : null; visit = {door: d, dir: Math.sign(dir || 0), t: now(), gone: true}; if (stage.on && !d) stage.page(key()); if (d) frameIn(); const keep = d ? null : places(box), had = worn, y = first(box), ids = $$(NAMED, box).map(e => [e, e.id]), r = old.go(dir, box, d ? null : was), g = d ? null : $('mo-ghost'); if (g) { for (const [e, id] of ids) e.id = id; dye(g, had); level(g.firstElementChild, y); keep(); } worn = tints(); return r; });
   wrap('tick', (id, on, by, cheerFor) => { ticked(id, on); if (cheerFor) { const n = /\d+/.exec(cheerFor)?.[0]; later(1300, () => moment({mark: n || '', top: n ? 'WEEK DONE' : cheerFor.toUpperCase(), text: cheerFor})); } return old.tick(id, on, by, ''); });
   wrap('answer', (ok, again_, done) => answered(ok, again_, done));
   wrap('grade', (el, o) => graded(el, o || {}));
@@ -713,20 +750,20 @@ function install(MO){
   const set = MO.set; if (set) MO.set = on => { const r = set(on); refresh(); return r; };
 }
 /* The sidebar and the bar come in after a door. */
-function frameIn(){ for (const [s, x, y] of [['#side', '-18px', '0'], ['#bar', '0', '-8px']]) { const e = $(s); if (e?.offsetWidth && getComputedStyle(e).visibility !== 'hidden' && getComputedStyle(e).position !== 'fixed') run(e, [{translate: `${x} ${y}`, opacity: 0}, {translate: '0 0', opacity: 1}], {duration: 900, delay: 260, easing: E.out}); } }
+function frameIn(){ for (const [s, x, y] of [[C.side, '-18px', '0'], [C.head, '0', '-8px']]) { const e = $(s); if (e?.offsetWidth && getComputedStyle(e).visibility !== 'hidden' && getComputedStyle(e).position !== 'fixed') run(e, [{translate: `${x} ${y}`, opacity: 0}, {translate: '0 0', opacity: 1}], {duration: 900, delay: 260, easing: E.out}); } }
 
 /* The page was drawn again. */
 const drawn = guard(() => {
   if (!live()) return; const t = now();
-  if (visit?.gone && (!visit.at || (t - visit.at < (visit.door ? 1800 : 1100) && !visit.first?.isConnected))) { const ps = pieces(C.page); if (ps.length) { const gone = visit.at ? t - visit.at : 0; visit.at ||= t; visit.first = ps[0].el; enter(ps, visit, gone); if (!gone) wave(); } return; }
+  if (visit?.gone && (!visit.at || (t - visit.at < (visit.door ? 1800 : 1100) && (visit.did || !visit.first?.isConnected)))) { const ps = pieces(visit.box || C.page); if (ps.length) { const gone = visit.at ? t - visit.at : 0; visit.at ||= t; visit.first = ps[0].el; enter(ps, visit, gone); if (!gone) wave(); } return; }
   if (chosen && t - chosen.t < 700) { const c = chosen; chosen = null; wave(c.x, c.y); }
   if (paging && t - paging.t < 900 && !paging.was?.isConnected) { const m = $('.kc-month,.kc-grid,.kc-list', C.page), p = paging; paging = null; p.gone?.(p.dir); if (m) { run(m, [{translate: `${p.dir * NEAR}px 0`, opacity: 0, filter: 'blur(7px)'}, {translate: '0 0', opacity: 1, filter: 'blur(0px)'}], {duration: 720, easing: E.out}); } }
 });
 
 let begun = false, sunk = null;
 function sink(on){   // sunk is the animation that holds the page back; letting go of it is what brings the page home
-  const a = $('#app'); if (!a || !!sunk === on) return; if (!on) { const s = sunk; sunk = null; if (live() && a.offsetWidth) run(a, [{scale: .972}, {scale: 1}], {duration: 620, easing: E.out, fill: 'none'}); return s.cancel(); }
-  if (!a.offsetWidth) return; sunk = run(a, [{scale: 1}, {scale: .972}], {duration: 620, easing: E.out, fill: 'forwards'});
+  const a = $(C.shell); if (!a || !!sunk === on) return; if (!on) { const s = sunk; sunk = null; if (live() && a.offsetWidth) run(a, [{scale: .972}, {scale: 1}], {duration: 620, easing: E.out, fill: 'none'}); return s.cancel(); }
+  if (!a.offsetWidth) return; sunk = run(pivot(a), [{scale: 1}, {scale: .972}], {duration: 620, easing: E.out, fill: 'forwards'});
 }
 function sheets(){
   const P = window.HTMLDialogElement?.prototype; if (!P) return; const show = P.showModal;
@@ -734,7 +771,7 @@ function sheets(){
   D.addEventListener('close', guard(() => { if (!$('dialog[open]')) sink(false); }), true);
 }
 function begin(c){
-  C = c; C.frame ||= $('#scroll') || C.page.parentElement; for (const [k, v] of Object.entries({row: '.task', tick: '.tick i', card: '.pad', ans: '.ans button', say: '.res'})) C[k] ||= v;
+  C = {...HERE, ...c, ...c.fx}; if (C.frame !== null) C.frame ||= $('#scroll') || C.page.parentElement; for (const [k, v] of Object.entries({row: '.task', tick: '.tick i', card: '.pad', ans: '.ans button', say: '.res'})) C[k] ||= v;
   if (!['bits', 'gmat', 'cal'].every(n => stage.door(n))) stage.none = true;   // not the Home this was made for: leave its doors alone
   D.head.append(css); refresh(); new MutationObserver(ms => { if (ms.some(m => m.type === 'childList' && [...m.addedNodes].some(n => n.nodeType === 1 && !n.nodeName.startsWith('MO-') && !n.dataset?.moGhost))) drawn(); }).observe(C.page, {childList: true, subtree: true});
   const on = (t, f, o = {passive: true}) => addEventListener(t, guard(f), o);
@@ -743,12 +780,12 @@ function begin(c){
   for (const t of ['pointerup', 'pointercancel']) on(t, () => { pressOut(); offDoor(); }, {capture: true, passive: true});
   on('keydown', e => { if (scene) { scene.end(); if (e.key === 'Escape') e.stopPropagation(); } }, {capture: true, passive: true});
   on('click', e => { const n = e.target.closest?.('.kc-ar button,[data-k=today],.kc-views button'); if (n) { const k = n.dataset.k; const was = $('.kc-month,.kc-grid,.kc-list', C.page); if (live()) paging = {t: now(), dir: k === 'prev' ? -1 : k === 'next' ? 1 : 0, was, gone: still(was)}; } if (e.target.closest?.('.seg button')) chosen = {x: e.clientX || at0.x, y: e.clientY || at0.y, t: now()}; }, {capture: true, passive: true});
-  C.frame.addEventListener('scroll', guard(() => { if (!live()) return; const f = C.frame, more = f.scrollHeight - f.clientHeight; if (stage.on && stage.mode === 'page') { stage.par.to = more > 60 ? clamp(f.scrollTop / Math.max(more, 900)) : 0; stage.play(); } beam.poke(); }), {passive: true});
+  (C.frame || window).addEventListener('scroll', guard(() => { if (!live()) return; const f = scroller(), more = f.scrollHeight - f.clientHeight; if (stage.on && stage.mode === 'page') { stage.par.to = more > 60 ? clamp(f.scrollTop / Math.max(more, 900)) : 0; stage.play(); } beam.poke(); }), {passive: true});
   D.addEventListener('visibilitychange', guard(() => { if (D.hidden) calm(); else { stage.revive(); sync(); } }));
   on('hashchange', () => later(80, sync));
   let w = innerWidth, h = innerHeight; on('resize', () => { if (innerWidth === w && innerHeight === h) return; w = innerWidth; h = innerHeight; lit.close(); beam.drop(); if (stage.on) { stage.fit(); if (stage.mode === 'page') stage.top?.send(stage.pageTo(stage.top, stage.key), true); stage.stay(stage.mode === 'home' ? 20 : .4); } });
   for (const q of [RM, DARK]) q.addEventListener?.('change', guard(() => { if (worn) worn = tints(); refresh(); if (stage.on) stage.stay(.4); })); setInterval(guard(() => { if (stage.on && !D.hidden && !stage.job && stage.mode === 'home') stage.tick(.001, now() + 1e4, 16); }), 20000);   // one frame now and then: the clock on the tower keeps time
-  new MutationObserver(guard(() => settings())).observe($('#sheet') || D.body, {childList: true, subtree: !!$('#sheet')}); sheets(); begun = true;
+  const sheet = $('dialog#sheet'); new MutationObserver(guard(() => settings())).observe(sheet || C.page, {childList: true, subtree: true}); sheets(); begun = true;
 }
 /* Stop everything that is moving; the app is simply as it is. */
 function calm(){
@@ -766,16 +803,18 @@ function refresh(){
 }
 /* One more switch under the app's own Animations switch, and a way to see a medal without waiting for an A. */
 function settings(){
-  const m = $('#sheet #motion'), row = m?.closest('label'); if (!row || $('#fx-3d')) return; const l = D.createElement('label'), b = D.createElement('button'), can = () => m.checked && !m.disabled; l.className = 'row'; l.innerHTML = '<span class="x">3D models<span class="s">The scenes on Home and behind each page, and the medal for an A. Off uses less battery.</span></span><input type="checkbox" class="switch" id="fx-3d">'; b.type = 'button'; b.className = 'row lnk'; b.textContent = 'Preview the medal';
-  const i = l.lastChild, paint = () => { i.checked = !small; i.disabled = !can(); b.hidden = !can() || small || !!stage.none; }; paint(); row.after(l, b);
-  i.addEventListener('change', guard(() => { small = !i.checked; store.set(BIG, small ? 'off' : 'on'); if (!small && !stage.on) stage.none = false; refresh(); paint(); })); m.addEventListener('change', () => setTimeout(paint)); b.addEventListener('click', guard(() => { $('#sheet').close(); const home = !$('#home')?.hidden; if (home) location.hash = '#/today'; later(home ? 1900 : 700, () => moment({mark: 'A', top: 'STUDYHUB', text: 'Preview', sub: 'The real one comes with your next A'})); }));
+  const m = $(C.motion), row = m?.closest('label'); if (!row || $('#fx-3d')) return; const page = !row.matches('.row'), l = D.createElement(page ? 'p' : 'label'), b = D.createElement('button'), can = () => m.checked && !m.disabled; l.className = 'row'; l.innerHTML = '<span class="x">3D models<span class="s">The scenes on Home and behind each page, and the medal for an A. Off uses less battery.</span></span><input type="checkbox" class="switch" id="fx-3d">'; b.type = 'button'; b.className = 'row lnk'; b.textContent = 'Preview the medal';
+  if (page) { l.className = 'lead'; l.innerHTML = '<label><input type="checkbox" id="fx-3d"> 3D models: the scenes on Home and behind each page, and the medal for an A. Off uses less battery.</label>'; b.className = 'act'; }   // the laptop app's switches are lines of text on a page
+  const i = $('input', l), paint = () => { i.checked = !small; i.disabled = !can(); b.hidden = !can() || small || !!stage.none; }; paint(); (page && row.closest('p') || row).after(l, b);
+  i.addEventListener('change', guard(() => { small = !i.checked; store.set(BIG, small ? 'off' : 'on'); if (!small && !stage.on) stage.none = false; refresh(); paint(); })); m.addEventListener('change', () => setTimeout(paint)); b.addEventListener('click', guard(() => { if (page) return moment(SAMPLE); $('#sheet').close(); const home = !$('#home')?.hidden; if (home) location.hash = '#/today'; later(home ? 1900 : 700, () => moment(SAMPLE)); }));
 }
+const SAMPLE = {mark: 'A', top: 'STUDYHUB', text: 'Preview', sub: 'The real one comes with your next A'};
 
 const css = make('style'); css.id = 'fx-css'; css.textContent = `
 #fx-world{position:fixed;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none;display:block}
 html.fx-gl body{background:none}html.fx-gl .door{background:none!important;transform:none!important;box-shadow:inset 0 0 0 .5px rgba(255,255,255,.2),0 1px 2px rgba(10,14,24,.1),0 18px 44px -18px rgba(10,14,24,.4)!important}html.fx-gl .door{transition:box-shadow .5s ease-out}html.fx-gl.fx-wait .door{box-shadow:none!important;transition:none}html.fx-gl .door mo-art{visibility:hidden}html.fx-gl .door::after{display:none}
 html.fx-gl .door .w{font-weight:600;letter-spacing:-.022em;color:#F6F1E7;text-shadow:none}html.fx-gl .door .d{color:rgba(246,241,231,.66)}
-#fx-beam{position:absolute;left:0;top:calc(var(--bar,52px) + var(--st,0px) - 8.5px);width:100%;height:24px;pointer-events:none}html.fx #bar.on{border-color:transparent}
+#fx-beam{position:absolute;left:0;top:calc(var(--bar,52px) + var(--st,0px) - 8.5px);width:100%;height:24px;pointer-events:none}html.fx #bar.on,html.fx #refbar:has(#fx-beam){border-color:transparent!important}
 fx-top,fx-old,fx-in,fx-pill,fx-line{display:block;pointer-events:none;-webkit-user-select:none;user-select:none}
 fx-top{position:fixed;inset:0;z-index:96;overflow:hidden;contain:strict}fx-top.up{pointer-events:auto}fx-old{position:fixed;overflow:hidden;z-index:4}fx-in{position:absolute}fx-old .w i{font-style:normal;display:inline-block}
 #fx-lit{position:absolute;left:0;top:0;width:100%;height:100%}
@@ -794,7 +833,7 @@ if (window.MO) install(window.MO); else Object.defineProperty(window, 'MO', {con
 /* If motion.js isn't there to say what happened, the page itself does: places, doors and page changes still work. */
 let alone = null;
 addEventListener('hashchange', guard(() => { if (!alone || !live()) return; const k = key(); if (k !== alone && !$('#app')?.hidden) { visit = {door: null, dir: 0, t: now(), gone: true}; if (stage.on) stage.page(k); } alone = k; }), true);
-const watch = new MutationObserver(guard(() => { if (!$('#home') || !$('#view')) return; watch.disconnect(); setTimeout(guard(() => { if (C || !$('#view')) return; alone = key(); begin({page: $('#view'), title: $('#title'), frame: $('#scroll')}); sync(); }), 1200); })); watch.observe(D.body, {childList: true});
+const watch = new MutationObserver(guard(() => { if (C) return watch.disconnect(); if (!$('#home') || !$('#view')) return; watch.disconnect(); setTimeout(guard(() => { if (C || !$('#view')) return; alone = key(); begin({page: $('#view'), title: $('#title'), frame: $('#scroll')}); sync(); }), 1200); })); watch.observe(D.body, {childList: true});
 /* for trying things out from the console, and for the tests */
 window.FX = {stage, lit, moment, capsule, graded, scored, jobs, running, get scene(){ return scene; }, get dead(){ return dead; }};
 })();
